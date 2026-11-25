@@ -18,6 +18,12 @@ import { VISITOR_KEY_EXPR, HUMAN_MATCH } from '@/lib/visitor-groups';
 // and no dead fields. Every remaining key keeps its exact meaning — the tests only assert
 // a 200 and `visitorsLast24h`, so they are unaffected. `lib/order-status.ts` and
 // `updateOrderStatus()` stay: they are order-audit helpers, not payments UI.
+//
+// CHANGE: 2026-11-25 — added `leadTrend`, a real 7-day daily lead-count series, to feed the
+// dashboard's activity-pulse sparkline. Purely additive (one more aggregation inside the
+// existing Promise.all), so every existing key keeps its meaning and the API tests stay green.
+// The series buckets `createdAt` by UTC day over the last 7 calendar days ending today;
+// the headline `submissionsLast7d` KPI stays a rolling 7×24 h count and is unchanged.
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +34,12 @@ export async function GET() {
     const now = Date.now();
     const last24h = new Date(now - DAY_MS);
     const last7d = new Date(now - 7 * DAY_MS);
+    // CHANGE: 2026-11-25 — UTC day boundaries for the 7-day lead sparkline. UTC (not local
+    // midnight) keeps the buckets stable across server timezones. This is a 7-calendar-day
+    // view for the chart; `submissionsLast7d` above stays a rolling 7×24 h count.
+    const todayUtc = new Date(now);
+    todayUtc.setUTCHours(0, 0, 0, 0);
+    const weekStart = new Date(todayUtc.getTime() - 6 * DAY_MS);
 
     const [
       submissionsCol,
@@ -70,6 +82,7 @@ export async function GET() {
       draftsLast24h,
       faqDoc,
       recentLeadsRaw,
+      leadTrendRaw,
     ] = await Promise.all([
       submissionsCol.countDocuments(),
       submissionsCol.countDocuments({ createdAt: { $gte: last24h } }),
@@ -108,7 +121,30 @@ export async function GET() {
         .sort({ createdAt: -1 })
         .limit(5)
         .toArray(),
+      // CHANGE: 2026-11-25 — real daily lead counts for the activity pulse (no fabricated
+      // trend). One grouped aggregation, run in parallel with the rest of the dashboard reads.
+      submissionsCol
+        .aggregate([
+          { $match: { createdAt: { $gte: weekStart } } },
+          {
+            $group: {
+              _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'UTC' } },
+              count: { $sum: 1 },
+            },
+          },
+          { $sort: { _id: 1 } },
+        ])
+        .toArray(),
     ]);
+
+    // CHANGE: 2026-11-25 — fill empty days with 0 so the sparkline has exactly 7 points,
+    // oldest first. A missing bucket means "no leads that day", not "no data".
+    const leadCounts = new Map<string, number>(
+      leadTrendRaw.map((row: any) => [String(row._id), Number(row.count)] as const)
+    );
+    const leadTrend = Array.from({ length: 7 }, (_, i) =>
+      leadCounts.get(new Date(weekStart.getTime() + i * DAY_MS).toISOString().slice(0, 10)) ?? 0
+    );
 
     const faqCount =
       faqDoc && Array.isArray((faqDoc as any).content) ? (faqDoc as any).content.length : 0;
@@ -127,6 +163,7 @@ export async function GET() {
       // "What needs attention" / flow metrics (new).
       submissionsLast24h,
       submissionsLast7d,
+      leadTrend, // 2026-11-25 — 7 real daily lead counts, oldest first, for the pulse sparkline
       problemReportsLast24h,
       tssPending,
       applicationsLast24h,

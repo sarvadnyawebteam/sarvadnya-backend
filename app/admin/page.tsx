@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { Sparkles, TrendingUp } from 'lucide-react';
 import { toDateMs } from '@/lib/date-coerce';
 
 // CHANGE: 2026-11-13 — dashboard remade (owner: "remake dashboard with better ui and
@@ -50,6 +51,20 @@ import { toDateMs } from '@/lib/date-coerce';
 // "Recent orders" panel, the "Orders awaiting payment" attention row, the four payment
 // totals and their now-dead types/helpers. Careers (applications + candidate accounts)
 // stays as a compact card at the bottom — no other screen was removed.
+//
+// CHANGE: 2026-11-25 — engaging redesign, hand-adapted from the SmartIQ "command center"
+// the owner asked for on 2026-11-24 (that build landed in the Smart Tutor app, never here).
+// WHAT: a compact teal gradient hero (greeting + date + the existing system chip/Refresh),
+// polished tiles and panels, and an "Activity pulse" strip driven by REAL data — a 7-day
+// lead sparkline (`leadTrend`) and a TSS-renewals-actioned progress ring. Brand stays teal;
+// the navy sidebar / role hero / quick-actions / schedule / notices modules are NOT ported.
+// WHAT IS DELIBERATELY UNCHANGED: the page order and every rule set on 2026-11-14/16 —
+// the 14 non-financial mini tiles stay first and above the fold, no payment or candidate
+// figure appears above them, Careers stays last, and no admin screen was added or removed.
+
+// 2026-11-25 — the activity pulse needs the real 7-day series returned by /api/admin/stats.
+// `leadTrend` is additive; the API keeps every previous key.
+type LeadTrend = number[];
 
 type HealthStatus = {
   status: string;
@@ -86,6 +101,7 @@ type AdminStats = {
   chatsLast24h: number;
   draftsLast24h: number;
   recentLeads: RecentLead[];
+  leadTrend?: LeadTrend;
 };
 
 function formatRelative(value: string | null | undefined): string {
@@ -143,7 +159,7 @@ function StatTile({ label, value, href, warn }: StatTileProps) {
     <Link
       href={href}
       title={label}
-      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 transition-colors hover:border-teal-200 hover:bg-teal-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:ring-offset-1"
+      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 shadow-sm transition-[box-shadow,border-color,background-color] hover:border-teal-200 hover:bg-teal-50/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:ring-offset-1"
     >
       <span
         className={`block truncate text-base font-black leading-none tabular-nums ${
@@ -188,6 +204,99 @@ function Skeleton({ className }: { className: string }) {
   return <div className={`animate-pulse rounded-lg bg-slate-200/70 ${className}`} aria-hidden="true" />;
 }
 
+// CHANGE: 2026-11-25 — compact area sparkline adapted from the SmartIQ command center the
+// owner pasted. It renders ONLY the real 7-day lead counts returned by /api/admin/stats —
+// no invented trend points. Teal only; `useId` keeps the gradient id unique per instance.
+function Sparkline({ values }: { values: number[] }) {
+  const gradientId = `lead-spark-${React.useId().replace(/:/g, '')}`;
+  if (values.length < 2) {
+    return <div className="h-full w-full rounded-lg bg-slate-100" aria-hidden="true" />;
+  }
+  const width = 240;
+  const height = 56;
+  const max = Math.max(...values, 1);
+  const points = values.map((value, index) => {
+    const x = (index / (values.length - 1)) * width;
+    const y = height - 4 - (value / max) * (height - 10);
+    return `${x},${y}`;
+  });
+  const line = points.join(' ');
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
+      className="h-full w-full"
+      role="img"
+      aria-label={`New leads over the last seven days: ${values.join(', ')}`}
+    >
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#006569" stopOpacity="0.32" />
+          <stop offset="100%" stopColor="#006569" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={`${line} ${width},${height} 0,${height}`} fill={`url(#${gradientId})`} />
+      <polyline
+        points={line}
+        fill="none"
+        stroke="#006569"
+        strokeWidth="2.5"
+        vectorEffect="non-scaling-stroke"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+// CHANGE: 2026-11-25 — compact progress ring adapted from the SmartIQ command center. The
+// percentage is DERIVED from two existing stats (total renewals minus pending), never typed.
+function ProgressRing({
+  value,
+  label,
+  caption,
+}: {
+  value: number | null;
+  label: string;
+  caption: string;
+}) {
+  const radius = 34;
+  const circumference = 2 * Math.PI * radius;
+  const safe = Math.max(0, Math.min(100, value ?? 0));
+  return (
+    <div className="flex items-center gap-3">
+      <div className="relative h-20 w-20 shrink-0">
+        <svg viewBox="0 0 80 80" className="h-full w-full origin-center -rotate-90" aria-hidden="true">
+          <circle cx="40" cy="40" r={radius} fill="none" stroke="#D4EAEA" strokeWidth="8" />
+          <circle
+            cx="40"
+            cy="40"
+            r={radius}
+            fill="none"
+            stroke="#006569"
+            strokeWidth="8"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={circumference * (1 - safe / 100)}
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-base font-black leading-none tabular-nums text-slate-900">
+            {label}
+          </span>
+          <span className="mt-0.5 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">
+            actioned
+          </span>
+        </div>
+      </div>
+      <div className="min-w-0">
+        <p className="text-xs font-bold text-slate-800">TSS renewals actioned</p>
+        <p className="mt-0.5 text-[11px] leading-4 text-slate-500">{caption}</p>
+      </div>
+    </div>
+  );
+}
+
 export default function AdminDashboard() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -195,6 +304,11 @@ export default function AdminDashboard() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  // CHANGE: 2026-11-25 — the hero greeting/date are set in an effect, never computed during
+  // render: this is a client component prerendered on the server, so Date.now() there would
+  // differ at hydration. The defaults are stable, so first paint matches on both sides.
+  const [greeting, setGreeting] = useState('Welcome');
+  const [dateLabel, setDateLabel] = useState('');
 
   const fetchData = async () => {
     setRefreshing(true);
@@ -225,6 +339,11 @@ export default function AdminDashboard() {
   };
 
   useEffect(() => {
+    const hour = new Date().getHours();
+    setGreeting(hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening');
+    setDateLabel(
+      new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })
+    );
     fetchData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -263,6 +382,15 @@ export default function AdminDashboard() {
   const ready = !loading && !!s;
   const num = (n: number | undefined) => (ready ? n ?? 0 : '—');
 
+  // CHANGE: 2026-11-25 — activity-pulse inputs, all DERIVED from stats already on the page.
+  // No new business number and no typed percentage: handled = total − pending, and the
+  // sparkline is the real `leadTrend` series from /api/admin/stats.
+  const renewalsTotal = s?.tssRenewals ?? 0;
+  const renewalsPending = s?.tssPending ?? 0;
+  const renewalsHandled = Math.max(0, renewalsTotal - renewalsPending);
+  const handledPct =
+    ready && renewalsTotal > 0 ? Math.round((renewalsHandled / renewalsTotal) * 100) : null;
+
   const careers: MiniItem[] = [
     {
       label: 'Job applications',
@@ -279,71 +407,90 @@ export default function AdminDashboard() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[10px] font-black uppercase tracking-[0.22em] text-teal-700">
-            Sarvadnya Infotech
-          </p>
-          <h1 className="text-2xl font-black leading-tight tracking-tight text-slate-900">
-            Dashboard
-          </h1>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm"
-            role="status"
-            aria-live="polite"
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                loading ? 'bg-slate-300' : healthy ? 'bg-teal-500' : 'bg-rose-500'
-              } ${!loading && healthy ? 'animate-pulse' : ''}`}
-              aria-hidden="true"
-            />
-            <span className="text-xs font-bold text-slate-700">
-              {loading ? 'Checking system…' : healthy ? 'System operational' : 'System error'}
-            </span>
-            <span className="hidden h-4 w-px bg-slate-200 sm:block" aria-hidden="true" />
-            <span
-              className={`hidden text-xs font-bold sm:block ${
-                dbConnected ? 'text-teal-700' : 'text-rose-600'
-              }`}
-            >
-              DB {dbConnected ? 'connected' : 'disconnected'}
-            </span>
-            <span className="hidden h-4 w-px bg-slate-200 md:block" aria-hidden="true" />
-            <span className="hidden text-xs font-bold text-slate-500 md:block">
-              {health?.version || 'v1.1.390'}
-            </span>
+      {/* CHANGE: 2026-11-25 — compact teal gradient hero adapted from the SmartIQ design the
+          owner pasted. Kept deliberately shallow so the 14 stat tiles still fit above the fold
+          on a desktop. The system chip, inline "Updated" caption and Refresh button keep the
+          exact 2026-11-15 alignment and behaviour — only their colours change for the dark band. */}
+      <header className="relative isolate overflow-hidden rounded-2xl border border-[#033B38]/20 bg-gradient-to-br from-[#006569] via-[#045A57] to-[#033B38] px-4 py-4 text-white shadow-sm shadow-teal-900/10 sm:px-5">
+        <div
+          className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full bg-white/10 blur-2xl"
+          aria-hidden="true"
+        />
+        <div
+          className="pointer-events-none absolute -bottom-20 right-1/3 h-36 w-36 rounded-full border border-white/10"
+          aria-hidden="true"
+        />
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-teal-50/90">
+              <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+              Sarvadnya Infotech
+            </p>
+            <h1 className="mt-1.5 text-2xl font-black leading-tight tracking-tight text-white">
+              {greeting}, Admin
+            </h1>
+            <p className="mt-0.5 text-[11px] font-medium text-teal-50/90">{dateLabel}</p>
           </div>
 
-          {/* CHANGE: 2026-11-15 — owner: "last refresh time takes refresh button out of
-              line". The caption used to be stacked UNDER the button, so that column grew
-              taller than the system chip and `items-center` pushed the button up off the
-              chip's centre line. It is now INLINE beside the button: the row wrapper keeps
-              the timestamp glued to the button (it can never wrap away from it) and adds no
-              height, so everything on the header line shares one centre. The caption sits
-              BEFORE the button so a changing timestamp grows leftwards and never nudges the
-              button. Button padding py-2.5 → py-2 so its height (32 px) matches the chip's.
-              The caption stays outside the <button> — not clickable, plain status text. */}
-          <div className="flex items-center gap-2">
-            <span className="whitespace-nowrap text-[10px] font-semibold text-slate-500">
-              {lastUpdated
-                ? `Updated ${lastUpdated.toLocaleTimeString('en-IN', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}`
-                : 'Not updated yet'}
-            </span>
-            <button
-              onClick={fetchData}
-              disabled={refreshing}
-              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-[#006569] px-4 py-2 text-xs font-bold text-white shadow-sm shadow-teal-900/10 transition-all hover:bg-[#045A57] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:ring-offset-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 backdrop-blur-sm"
+              role="status"
+              aria-live="polite"
             >
-              <Icon path={ICONS.refresh} className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-              {refreshing ? 'Refreshing…' : 'Refresh'}
-            </button>
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  loading ? 'bg-white/40' : healthy ? 'bg-teal-200' : 'bg-rose-300'
+                } ${!loading && healthy ? 'animate-pulse' : ''}`}
+                aria-hidden="true"
+              />
+              <span className="text-xs font-bold text-white">
+                {loading ? 'Checking system…' : healthy ? 'System operational' : 'System error'}
+              </span>
+              <span className="hidden h-4 w-px bg-white/20 sm:block" aria-hidden="true" />
+              <span
+                className={`hidden text-xs font-bold sm:block ${
+                  dbConnected ? 'text-teal-100' : 'text-rose-200'
+                }`}
+              >
+                DB {dbConnected ? 'connected' : 'disconnected'}
+              </span>
+              <span className="hidden h-4 w-px bg-white/20 md:block" aria-hidden="true" />
+              <span className="hidden text-xs font-bold text-teal-100 md:block">
+                {health?.version || 'v1.1.390'}
+              </span>
+            </div>
+
+            {/* CHANGE: 2026-11-15 — owner: "last refresh time takes refresh button out of
+                line". The caption used to be stacked UNDER the button, so that column grew
+                taller than the system chip and `items-center` pushed the button up off the
+                chip's centre line. It is now INLINE beside the button: the row wrapper keeps
+                the timestamp glued to the button (it can never wrap away from it) and adds no
+                height, so everything on the header line shares one centre. The caption sits
+                BEFORE the button so a changing timestamp grows leftwards and never nudges the
+                button. Button padding py-2.5 → py-2 so its height (32 px) matches the chip's.
+                The caption stays outside the <button> — not clickable, plain status text. */}
+            <div className="flex items-center gap-2">
+              <span className="whitespace-nowrap text-[10px] font-semibold text-teal-50/90">
+                {lastUpdated
+                  ? `Updated ${lastUpdated.toLocaleTimeString('en-IN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}`
+                  : 'Not updated yet'}
+              </span>
+              <button
+                onClick={fetchData}
+                disabled={refreshing}
+                className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-[#006569] shadow-sm transition-all hover:bg-teal-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#006569] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Icon
+                  path={ICONS.refresh}
+                  className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`}
+                />
+                {refreshing ? 'Refreshing…' : 'Refresh'}
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -427,7 +574,50 @@ export default function AdminDashboard() {
         </div>
       </section>
 
-      {/* 2 · Recent leads (2/3) + Needs attention (1/3).
+      {/* 2 · Activity pulse — CHANGE: 2026-11-25 — the engaging element from the SmartIQ
+          concept, adapted to teal and to data this dashboard already has. A 7-day lead
+          sparkline + a renewals-handled ring. Kept as one shallow band so the 14 tiles
+          above it remain the first thing on screen; no payment/careers number enters it. */}
+      <section
+        className="overflow-hidden rounded-2xl border border-teal-100 bg-gradient-to-r from-[#E5F4F4] via-white to-white shadow-sm"
+        aria-label="Activity pulse"
+      >
+        <div className="grid grid-cols-1 gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-teal-700">
+              <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Activity pulse
+              <span
+                className="h-1.5 w-1.5 rounded-full bg-teal-500 motion-safe:animate-pulse"
+                aria-hidden="true"
+              />
+            </p>
+            <p className="mt-1 flex items-baseline gap-2">
+              <span className="text-xl font-black leading-none tabular-nums text-slate-900">
+                {num(s?.submissionsLast7d)}
+              </span>
+              <span className="text-[11px] font-semibold text-slate-600">new leads this week</span>
+            </p>
+            <div className="mt-2 h-10 w-full max-w-xl">
+              <Sparkline values={ready ? s?.leadTrend ?? [] : []} />
+            </div>
+          </div>
+
+          <div className="sm:border-l sm:border-teal-100 sm:pl-4">
+            <ProgressRing
+              value={handledPct}
+              label={handledPct === null ? '—' : `${handledPct}%`}
+              caption={
+                ready
+                  ? `${renewalsHandled} handled · ${renewalsPending} waiting of ${renewalsTotal} total`
+                  : 'Loading renewals…'
+              }
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* 3 · Recent leads (2/3) + Needs attention (1/3).
           CHANGE: 2026-11-14 — activity moved up from the bottom of a four-screen
           page; the System-health card is gone (the header chip already shows
           service, database and version).
@@ -467,7 +657,7 @@ export default function AdminDashboard() {
         </div>
 
         <section
-          className="overflow-hidden rounded-2xl border border-slate-200 bg-white"
+          className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
           aria-label="Needs attention"
         >
           <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-3 py-2.5">
@@ -509,12 +699,12 @@ export default function AdminDashboard() {
         </section>
       </div>
 
-      {/* 3 · Careers — deliberately LAST on the page.
+      {/* 4 · Careers — deliberately LAST on the page.
           CHANGE: 2026-11-16 — the "Recent orders" panel and the four payment totals went
           away with the whole Payments module (demo/test orders only). The careers card
           stays at full width; every other admin screen is kept. */}
       <section
-        className="overflow-hidden rounded-2xl border border-slate-200 bg-white"
+        className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
         aria-label="Careers"
       >
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-3 py-2.5">
@@ -551,7 +741,7 @@ function RecentPanel({
   children: React.ReactNode;
 }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
         <h2 className="text-sm font-black text-slate-800">{title}</h2>
         <Link
