@@ -367,8 +367,10 @@ async function run() {
 
     // ── Social media settings (seeded only if missing, so admin edits persist) ──
     const socialSettings = [
-      { key: 'NEXT_PUBLIC_INSTAGRAM_URL', value: 'https://www.instagram.com/sarvadnya.infotech/' },
-      { key: 'NEXT_PUBLIC_INSTAGRAM_HANDLE', value: '@sarvadnya.infotech' },
+      // CHANGE: 2026-11-30 — owner: official company profiles everywhere.
+      { key: 'NEXT_PUBLIC_INSTAGRAM_URL', value: 'https://www.instagram.com/sarvadnyainfotech' },
+      { key: 'NEXT_PUBLIC_INSTAGRAM_HANDLE', value: '@sarvadnyainfotech' },
+      { key: 'NEXT_PUBLIC_FACEBOOK_URL', value: 'https://www.facebook.com/people/Sarvadnya-Infotech-LLP/61597197892990/' },
       { key: 'NEXT_PUBLIC_YOUTUBE_URL', value: 'https://www.youtube.com/@sarvadnyainfotechtally' },
       { key: 'NEXT_PUBLIC_YOUTUBE_HANDLE', value: '@sarvadnyainfotechtally' },
     ];
