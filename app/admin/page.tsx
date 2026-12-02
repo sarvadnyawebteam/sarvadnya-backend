@@ -56,7 +56,9 @@ import { toDateMs } from '@/lib/date-coerce';
 // the owner asked for on 2026-11-24 (that build landed in the Smart Tutor app, never here).
 // WHAT: a compact teal gradient hero (greeting + date + the existing system chip/Refresh),
 // polished tiles and panels, and an "Activity pulse" strip driven by REAL data — a 7-day
-// lead sparkline (`leadTrend`) and a TSS-renewals-actioned progress ring. Brand stays teal;
+// lead sparkline (`leadTrend`). CHANGE: 2026-12-02 — the TSS-renewals progress ring was
+// removed: TSS renewal totals are an unwanted metric per the owner; the graph now runs
+// full width. Brand stays teal;
 // the navy sidebar / role hero / quick-actions / schedule / notices modules are NOT ported.
 // WHAT IS DELIBERATELY UNCHANGED: the page order and every rule set on 2026-11-14/16 —
 // the 14 non-financial mini tiles stay first and above the fold, no payment or candidate
@@ -64,7 +66,9 @@ import { toDateMs } from '@/lib/date-coerce';
 
 // 2026-11-25 — the activity pulse needs the real 7-day series returned by /api/admin/stats.
 // `leadTrend` is additive; the API keeps every previous key.
-type LeadTrend = number[];
+// CHANGE: 2026-12-02 — leadTrend includes date labels; UTM ranking added for campaign tracking.
+type LeadTrendPoint = { date: string; label: string; count: number };
+type UtmRank = { source: string; medium: string; campaign: string; leads: number; lastSeen: string | null };
 
 type HealthStatus = {
   status: string;
@@ -97,11 +101,14 @@ type AdminStats = {
   problemReportsLast24h: number;
   tssPending: number;
   applicationsLast24h: number;
+  applicationsLast7d?: number;
+  accountsLast24h?: number;
   visitorsLast24h: number;
   chatsLast24h: number;
   draftsLast24h: number;
   recentLeads: RecentLead[];
-  leadTrend?: LeadTrend;
+  leadTrend?: LeadTrendPoint[];
+  utmRanking?: UtmRank[];
 };
 
 function formatRelative(value: string | null | undefined): string {
@@ -175,123 +182,69 @@ function StatTile({ label, value, href, warn }: StatTileProps) {
   );
 }
 
-type MiniItem = {
-  label: string;
-  value: React.ReactNode;
-  hint?: string;
-  href: string;
-};
-
-// CHANGE: 2026-11-14 — one compact label · value · hint row. Numbers that used to be
-// full-width cards now share a single card, in two columns.
-function MiniStat({ item }: { item: MiniItem }) {
-  return (
-    <Link
-      href={item.href}
-      title={item.hint ? `${item.label} — ${item.hint}` : item.label}
-      className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-teal-50/60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-teal-400"
-    >
-      <span className="min-w-0 truncate text-xs font-semibold text-slate-600">{item.label}</span>
-      <span className="flex shrink-0 items-baseline gap-1.5">
-        <span className="text-sm font-black text-slate-900 tabular-nums">{item.value}</span>
-        {item.hint && <span className="text-[10px] font-medium text-slate-500">{item.hint}</span>}
-      </span>
-    </Link>
-  );
-}
-
 function Skeleton({ className }: { className: string }) {
   return <div className={`animate-pulse rounded-lg bg-slate-200/70 ${className}`} aria-hidden="true" />;
 }
 
-// CHANGE: 2026-11-25 — compact area sparkline adapted from the SmartIQ command center the
-// owner pasted. It renders ONLY the real 7-day lead counts returned by /api/admin/stats —
-// no invented trend points. Teal only; `useId` keeps the gradient id unique per instance.
-function Sparkline({ values }: { values: number[] }) {
+// CHANGE: 2026-11-25 — compact area sparkline adapted from the SmartIQ command center.
+// CHANGE: 2026-12-02 — accepts labeled points so the graph is readable (date labels/tooltips),
+// and fixes "graph not looking good" by adding grid, points, and min-height-aware rendering.
+function Sparkline({ points }: { points: LeadTrendPoint[] }) {
   const gradientId = `lead-spark-${React.useId().replace(/:/g, '')}`;
+  const values = points.map((p) => p.count);
   if (values.length < 2) {
     return <div className="h-full w-full rounded-lg bg-slate-100" aria-hidden="true" />;
   }
-  const width = 240;
-  const height = 56;
+  const width = 320;
+  const height = 88;
   const max = Math.max(...values, 1);
-  const points = values.map((value, index) => {
-    const x = (index / (values.length - 1)) * width;
-    const y = height - 4 - (value / max) * (height - 10);
-    return `${x},${y}`;
+  const coords = values.map((value, index) => {
+    const x = 10 + (index / (values.length - 1)) * (width - 20);
+    const y = height - 14 - (value / max) * (height - 28);
+    return { x, y, value, label: points[index]?.label || '' };
   });
-  const line = points.join(' ');
+  const line = coords.map((c) => `${c.x},${c.y}`).join(' ');
+  const area = `${line} ${coords[coords.length - 1].x},${height - 10} ${coords[0].x},${height - 10}`;
   return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio="none"
-      className="h-full w-full"
-      role="img"
-      aria-label={`New leads over the last seven days: ${values.join(', ')}`}
-    >
-      <defs>
-        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#006569" stopOpacity="0.32" />
-          <stop offset="100%" stopColor="#006569" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <polygon points={`${line} ${width},${height} 0,${height}`} fill={`url(#${gradientId})`} />
-      <polyline
-        points={line}
-        fill="none"
-        stroke="#006569"
-        strokeWidth="2.5"
-        vectorEffect="non-scaling-stroke"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-// CHANGE: 2026-11-25 — compact progress ring adapted from the SmartIQ command center. The
-// percentage is DERIVED from two existing stats (total renewals minus pending), never typed.
-function ProgressRing({
-  value,
-  label,
-  caption,
-}: {
-  value: number | null;
-  label: string;
-  caption: string;
-}) {
-  const radius = 34;
-  const circumference = 2 * Math.PI * radius;
-  const safe = Math.max(0, Math.min(100, value ?? 0));
-  return (
-    <div className="flex items-center gap-3">
-      <div className="relative h-20 w-20 shrink-0">
-        <svg viewBox="0 0 80 80" className="h-full w-full origin-center -rotate-90" aria-hidden="true">
-          <circle cx="40" cy="40" r={radius} fill="none" stroke="#D4EAEA" strokeWidth="8" />
-          <circle
-            cx="40"
-            cy="40"
-            r={radius}
-            fill="none"
-            stroke="#006569"
-            strokeWidth="8"
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={circumference * (1 - safe / 100)}
-          />
-        </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-base font-black leading-none tabular-nums text-slate-900">
-            {label}
-          </span>
-          <span className="mt-0.5 text-[8px] font-bold uppercase tracking-[0.12em] text-slate-500">
-            actioned
-          </span>
-        </div>
-      </div>
-      <div className="min-w-0">
-        <p className="text-xs font-bold text-slate-800">TSS renewals actioned</p>
-        <p className="mt-0.5 text-[11px] leading-4 text-slate-500">{caption}</p>
+    <div className="h-full w-full">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+        className="h-20 w-full"
+        role="img"
+        aria-label={`New leads over the last seven days: ${coords.map((c) => `${c.label} ${c.value}`).join(', ')}`}
+      >
+        <defs>
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#006569" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#006569" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {[0, 1, 2, 3].map((i) => {
+          const y = 10 + (i / 3) * (height - 24);
+          return <line key={i} x1="10" x2={width - 10} y1={y} y2={y} stroke="#DDEFEF" strokeWidth="1" />;
+        })}
+        <polygon points={area} fill={`url(#${gradientId})`} />
+        <polyline
+          points={line}
+          fill="none"
+          stroke="#006569"
+          strokeWidth="3"
+          vectorEffect="non-scaling-stroke"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {coords.map((c, i) => (
+          <g key={i}>
+            <circle cx={c.x} cy={c.y} r="3.5" fill="#fff" stroke="#006569" strokeWidth="2" />
+            <title>{`${c.label}: ${c.value} leads`}</title>
+          </g>
+        ))}
+      </svg>
+      <div className="mt-1 grid grid-cols-7 gap-1 text-[9px] font-semibold text-slate-400">
+        {coords.map((c, i) => (
+          <span key={i} className="truncate text-center">{c.label}</span>
+        ))}
       </div>
     </div>
   );
@@ -381,29 +334,6 @@ export default function AdminDashboard() {
   // rows, now in a full-width card at the bottom of the page.
   const ready = !loading && !!s;
   const num = (n: number | undefined) => (ready ? n ?? 0 : '—');
-
-  // CHANGE: 2026-11-25 — activity-pulse inputs, all DERIVED from stats already on the page.
-  // No new business number and no typed percentage: handled = total − pending, and the
-  // sparkline is the real `leadTrend` series from /api/admin/stats.
-  const renewalsTotal = s?.tssRenewals ?? 0;
-  const renewalsPending = s?.tssPending ?? 0;
-  const renewalsHandled = Math.max(0, renewalsTotal - renewalsPending);
-  const handledPct =
-    ready && renewalsTotal > 0 ? Math.round((renewalsHandled / renewalsTotal) * 100) : null;
-
-  const careers: MiniItem[] = [
-    {
-      label: 'Job applications',
-      value: num(s?.applications),
-      hint: ready ? `${s?.applicationsLast24h ?? 0}/24h` : undefined,
-      href: '/admin/careers',
-    },
-    {
-      label: 'Candidate accounts',
-      value: num(s?.accounts),
-      href: '/admin/careers',
-    },
-  ];
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
@@ -520,15 +450,13 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* 1 · Every non-financial stat, as mini tiles — two rows on a desktop, so nothing
-          important needs a scroll. CHANGE: 2026-11-14 (follow-up) — owner: "i dontt want
-          payment or candidate on top, else ensure all stats are smaller on top without
-          scroll on desktop". Payments + careers moved below; on 2026-11-16 the payments
-          half went away with the whole module, leaving the small Careers card. */}
-      <section aria-label="All site statistics">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7">
+      {/* 1 · Key stats — CHANGE: 2026-12-02 — owner asked to remove unwanted metrics
+          (draft, TSS renewal total, FAQ entries) and highlight important ones
+          (accounts registered, job applications). Tiles reordered by importance. */}
+      <section aria-label="Key site statistics">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
           {loading || !s ? (
-            Array.from({ length: 14 }).map((_, i) => (
+            Array.from({ length: 12 }).map((_, i) => (
               <div key={i} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2">
                 <Skeleton className="h-4 w-10" />
                 <Skeleton className="mt-2 h-2.5 w-16" />
@@ -536,86 +464,80 @@ export default function AdminDashboard() {
             ))
           ) : (
             <>
-              <StatTile
-                label="Leads · 24h"
-                value={s.submissionsLast24h}
-                href="/admin/submissions"
-                warn={s.submissionsLast24h > 0}
-              />
+              <StatTile label="Leads · 24h" value={s.submissionsLast24h} href="/admin/submissions" warn={s.submissionsLast24h > 0} />
               <StatTile label="Leads · 7d" value={s.submissionsLast7d} href="/admin/submissions" />
-              <StatTile label="Submissions" value={s.submissions} href="/admin/submissions" />
-              <StatTile
-                label="Bug reports · 24h"
-                value={s.problemReportsLast24h}
-                href="/admin/problem-reports"
-                warn={s.problemReportsLast24h > 0}
-              />
-              <StatTile
-                label="Bug reports"
-                value={s.problemReports}
-                href="/admin/problem-reports"
-              />
-              <StatTile
-                label="TSS pending"
-                value={s.tssPending}
-                href="/admin/tss-renewals"
-                warn={s.tssPending > 0}
-              />
-              <StatTile label="TSS renewals" value={s.tssRenewals} href="/admin/tss-renewals" />
+              <StatTile label="Total leads" value={s.submissions} href="/admin/submissions" />
               <StatTile label="Visitors · 24h" value={s.visitorsLast24h} href="/admin/visitors" />
               <StatTile label="Unique visitors" value={s.visitors} href="/admin/visitors" />
+              <StatTile label="Job apps · 24h" value={s.applicationsLast24h} href="/admin/careers" warn={s.applicationsLast24h > 0} />
+              <StatTile label="Job applications" value={s.applications} href="/admin/careers" />
+              <StatTile label="Accounts · 24h" value={s.accountsLast24h ?? 0} href="/admin/careers" />
+              <StatTile label="Accounts registered" value={s.accounts} href="/admin/careers" />
               <StatTile label="Chats · 24h" value={s.chatsLast24h} href="/admin/chats" />
-              <StatTile label="Transcripts" value={s.chats} href="/admin/chats" />
-              <StatTile label="Drafts · 24h" value={s.draftsLast24h} href="/admin/drafts" />
-              <StatTile label="Form drafts" value={s.drafts} href="/admin/drafts" />
-              <StatTile label="FAQ entries" value={s.faq} href="/admin/faq" />
+              <StatTile label="Bug reports · 24h" value={s.problemReportsLast24h} href="/admin/problem-reports" warn={s.problemReportsLast24h > 0} />
+              <StatTile label="TSS pending" value={s.tssPending} href="/admin/tss-renewals" warn={s.tssPending > 0} />
             </>
           )}
         </div>
       </section>
 
-      {/* 2 · Activity pulse — CHANGE: 2026-11-25 — the engaging element from the SmartIQ
-          concept, adapted to teal and to data this dashboard already has. A 7-day lead
-          sparkline + a renewals-handled ring. Kept as one shallow band so the 14 tiles
-          above it remain the first thing on screen; no payment/careers number enters it. */}
-      <section
-        className="overflow-hidden rounded-2xl border border-teal-100 bg-gradient-to-r from-[#E5F4F4] via-white to-white shadow-sm"
-        aria-label="Activity pulse"
-      >
-        <div className="grid grid-cols-1 gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-          <div className="min-w-0">
+      {/* 2 · Activity pulse + UTM ranking — CHANGE: 2026-12-02 — fixed graph (labeled points,
+          grid, tooltip) and added UTM campaign/source ranking for tracking. */}
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
+        <section
+          className="xl:col-span-2 overflow-hidden rounded-2xl border border-teal-100 bg-gradient-to-r from-[#E5F4F4] via-white to-white shadow-sm"
+          aria-label="Activity pulse"
+        >
+          {/* CHANGE: 2026-12-02 — TSS renewal ring removed: TSS renewal totals are an
+              unwanted metric per the owner; the trend graph now uses the full width. */}
+          <div className="px-4 py-3">
             <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-teal-700">
               <TrendingUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              Activity pulse
-              <span
-                className="h-1.5 w-1.5 rounded-full bg-teal-500 motion-safe:animate-pulse"
-                aria-hidden="true"
-              />
+              Leads trend (7 days)
+              <span className="h-1.5 w-1.5 rounded-full bg-teal-500 motion-safe:animate-pulse" aria-hidden="true" />
             </p>
             <p className="mt-1 flex items-baseline gap-2">
-              <span className="text-xl font-black leading-none tabular-nums text-slate-900">
-                {num(s?.submissionsLast7d)}
-              </span>
+              <span className="text-xl font-black leading-none tabular-nums text-slate-900">{num(s?.submissionsLast7d)}</span>
               <span className="text-[11px] font-semibold text-slate-600">new leads this week</span>
             </p>
-            <div className="mt-2 h-10 w-full max-w-xl">
-              <Sparkline values={ready ? s?.leadTrend ?? [] : []} />
+            <div className="mt-2 w-full">
+              <Sparkline points={ready ? s?.leadTrend ?? [] : []} />
             </div>
           </div>
+        </section>
 
-          <div className="sm:border-l sm:border-teal-100 sm:pl-4">
-            <ProgressRing
-              value={handledPct}
-              label={handledPct === null ? '—' : `${handledPct}%`}
-              caption={
-                ready
-                  ? `${renewalsHandled} handled · ${renewalsPending} waiting of ${renewalsTotal} total`
-                  : 'Loading renewals…'
-              }
-            />
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-label="UTM campaign ranking">
+          <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-3 py-2.5">
+            <h2 className="text-sm font-black text-slate-800">UTM ranking</h2>
+            <Link href="/admin/submissions" className="text-[10px] font-bold uppercase tracking-widest text-teal-700 hover:text-[#045A57]">Submissions</Link>
           </div>
-        </div>
-      </section>
+          {loading || !s ? (
+            <div className="space-y-2 p-3"><Skeleton className="h-7 w-full" /><Skeleton className="h-7 w-full" /><Skeleton className="h-7 w-full" /></div>
+          ) : (s.utmRanking?.length ?? 0) === 0 ? (
+            <p className="px-3 py-4 text-xs font-semibold text-slate-500">No UTM-tagged leads yet. Add <code className="rounded bg-slate-100 px-1">utm_source</code>, <code className="rounded bg-slate-100 px-1">utm_medium</code>, <code className="rounded bg-slate-100 px-1">utm_campaign</code> to links.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {s.utmRanking!.map((u, i) => {
+                const max = Math.max(...s.utmRanking!.map((r) => r.leads), 1);
+                return (
+                  <li key={`${u.source}-${u.medium}-${u.campaign}-${i}`} className="px-3 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-slate-800">{u.campaign !== '(none)' ? u.campaign : u.source}</p>
+                        <p className="truncate text-[10px] text-slate-400">{u.source} / {u.medium}</p>
+                      </div>
+                      <span className="shrink-0 rounded-md bg-teal-50 px-2 py-0.5 text-xs font-black tabular-nums text-teal-700">{u.leads}</span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                      <div className="h-full rounded-full bg-[#006569]" style={{ width: `${(u.leads / max) * 100}%` }} />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
 
       {/* 3 · Recent leads (2/3) + Needs attention (1/3).
           CHANGE: 2026-11-14 — activity moved up from the bottom of a four-screen
@@ -699,24 +621,34 @@ export default function AdminDashboard() {
         </section>
       </div>
 
-      {/* 4 · Careers — deliberately LAST on the page.
-          CHANGE: 2026-11-16 — the "Recent orders" panel and the four payment totals went
-          away with the whole Payments module (demo/test orders only). The careers card
-          stays at full width; every other admin screen is kept. */}
-      <section
-        className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
-        aria-label="Careers"
-      >
+      {/* 4 · Careers — CHANGE: 2026-12-02 — promoted to important (owner feedback).
+          Shows accounts registered and job applications prominently. */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-label="Careers">
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-3 py-2.5">
           <h2 className="text-sm font-black text-slate-800">Careers</h2>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-            Below the stats
-          </span>
+          <Link href="/admin/careers" className="text-[10px] font-bold uppercase tracking-widest text-teal-700 hover:text-[#045A57]">Open careers</Link>
         </div>
-        <div className="grid grid-cols-1 gap-x-4 p-1.5 sm:grid-cols-2">
-          {careers.map((item) => (
-            <MiniStat key={item.label} item={item} />
-          ))}
+        <div className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Link href="/admin/careers" className="rounded-xl border border-teal-100 bg-teal-50/40 p-3 hover:border-teal-200">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Accounts registered</p>
+            <p className="mt-1 text-2xl font-black tabular-nums text-slate-900">{num(s?.accounts)}</p>
+            <p className="text-[11px] text-slate-500">{ready ? `${s?.accountsLast24h ?? 0} in last 24h` : '—'}</p>
+          </Link>
+          <Link href="/admin/careers" className="rounded-xl border border-teal-100 bg-teal-50/40 p-3 hover:border-teal-200">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Job applications</p>
+            <p className="mt-1 text-2xl font-black tabular-nums text-slate-900">{num(s?.applications)}</p>
+            <p className="text-[11px] text-slate-500">{ready ? `${s?.applicationsLast24h ?? 0} / 24h · ${s?.applicationsLast7d ?? 0} / 7d` : '—'}</p>
+          </Link>
+          <Link href="/admin/submissions" className="rounded-xl border border-slate-200 bg-white p-3 hover:border-teal-200">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Total leads</p>
+            <p className="mt-1 text-2xl font-black tabular-nums text-slate-900">{num(s?.submissions)}</p>
+            <p className="text-[11px] text-slate-500">{ready ? `${s?.submissionsLast24h ?? 0} / 24h` : '—'}</p>
+          </Link>
+          <Link href="/admin/visitors" className="rounded-xl border border-slate-200 bg-white p-3 hover:border-teal-200">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Unique visitors</p>
+            <p className="mt-1 text-2xl font-black tabular-nums text-slate-900">{num(s?.visitors)}</p>
+            <p className="text-[11px] text-slate-500">{ready ? `${s?.visitorsLast24h ?? 0} / 24h` : '—'}</p>
+          </Link>
         </div>
       </section>
     </div>

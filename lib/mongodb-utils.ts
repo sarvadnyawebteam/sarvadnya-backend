@@ -412,6 +412,11 @@ export type SubmissionQuery = {
   sortBy: string;
   sortDir: 'asc' | 'desc';
   search?: string;
+  // CHANGE: 2026-12-02 — UTM tracking filters for admin submissions.
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  hasUtm?: boolean;
 };
 
 export async function getSubmissionsPaginated(query: SubmissionQuery) {
@@ -435,6 +440,28 @@ export async function getSubmissionsPaginated(query: SubmissionQuery) {
       { 'geo.country': regex },
       { 'geo.city': regex },
       { 'geo.isp': regex },
+      { 'utmParams.source': regex },
+      { 'utmParams.medium': regex },
+      { 'utmParams.campaign': regex },
+      { 'utmParams.term': regex },
+      { 'utmParams.content': regex },
+    ];
+  }
+  // CHANGE: 2026-12-02 — exact UTM filters for campaign tracking.
+  const esc = (v: string) => new RegExp(`^${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+  if (query.utmSource?.trim()) filter['utmParams.source'] = esc(query.utmSource.trim());
+  if (query.utmMedium?.trim()) filter['utmParams.medium'] = esc(query.utmMedium.trim());
+  if (query.utmCampaign?.trim()) filter['utmParams.campaign'] = esc(query.utmCampaign.trim());
+  if (query.hasUtm) {
+    filter.$and = [
+      ...(filter.$and || []),
+      { $or: [
+        { 'utmParams.source': { $exists: true, $nin: ['', null] } },
+        { 'utmParams.medium': { $exists: true, $nin: ['', null] } },
+        { 'utmParams.campaign': { $exists: true, $nin: ['', null] } },
+        { 'utmParams.term': { $exists: true, $nin: ['', null] } },
+        { 'utmParams.content': { $exists: true, $nin: ['', null] } },
+      ] },
     ];
   }
   const sortKey = SUBMISSION_SORT_KEYS.includes(query.sortBy) ? query.sortBy : 'createdAt';
@@ -452,7 +479,8 @@ export async function getSubmissionsPaginated(query: SubmissionQuery) {
 }
 
 // CHANGE: 2026-08-18 — Export all matching submissions (no pagination) for Excel download.
-export async function exportAllSubmissions(query: { formType?: string; search?: string; sortBy?: string; sortDir?: 'asc' | 'desc' }) {
+// CHANGE: 2026-12-02 — UTM filters included for campaign export.
+export async function exportAllSubmissions(query: { formType?: string; search?: string; sortBy?: string; sortDir?: 'asc' | 'desc'; utmSource?: string; utmMedium?: string; utmCampaign?: string; hasUtm?: boolean }) {
   const col = await getCollection('form_submissions');
   const filter: any = {};
   if (query.formType && query.formType !== 'all') {
@@ -472,6 +500,27 @@ export async function exportAllSubmissions(query: { formType?: string; search?: 
       { 'geo.country': regex },
       { 'geo.city': regex },
       { 'geo.isp': regex },
+      { 'utmParams.source': regex },
+      { 'utmParams.medium': regex },
+      { 'utmParams.campaign': regex },
+      { 'utmParams.term': regex },
+      { 'utmParams.content': regex },
+    ];
+  }
+  const esc = (v: string) => new RegExp(`^${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+  if (query.utmSource?.trim()) filter['utmParams.source'] = esc(query.utmSource.trim());
+  if (query.utmMedium?.trim()) filter['utmParams.medium'] = esc(query.utmMedium.trim());
+  if (query.utmCampaign?.trim()) filter['utmParams.campaign'] = esc(query.utmCampaign.trim());
+  if (query.hasUtm) {
+    filter.$and = [
+      ...(filter.$and || []),
+      { $or: [
+        { 'utmParams.source': { $exists: true, $nin: ['', null] } },
+        { 'utmParams.medium': { $exists: true, $nin: ['', null] } },
+        { 'utmParams.campaign': { $exists: true, $nin: ['', null] } },
+        { 'utmParams.term': { $exists: true, $nin: ['', null] } },
+        { 'utmParams.content': { $exists: true, $nin: ['', null] } },
+      ] },
     ];
   }
   const sortKey = SUBMISSION_SORT_KEYS.includes(query.sortBy || '') ? query.sortBy! : 'createdAt';

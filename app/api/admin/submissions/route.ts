@@ -27,12 +27,17 @@ export async function GET(request: Request) {
     const sortDir = searchParams.get('sortDir') === 'asc' ? 'asc' : 'desc';
 
     // CHANGE: 2026-08-18 — Added search param for text filtering and export mode.
+    // CHANGE: 2026-12-02 — UTM tracking filters (source/medium/campaign/hasUtm).
     const search = (searchParams.get('search') || '').slice(0, 200);
+    const utmSource = (searchParams.get('utmSource') || '').slice(0, 100);
+    const utmMedium = (searchParams.get('utmMedium') || '').slice(0, 100);
+    const utmCampaign = (searchParams.get('utmCampaign') || '').slice(0, 200);
+    const hasUtm = searchParams.get('hasUtm') === '1';
     const exportMode = searchParams.get('export') === '1';
 
     // Export mode: return ALL matching records (no pagination) for Excel download.
     if (exportMode) {
-      const allData = await exportAllSubmissions({ formType, search, sortBy, sortDir });
+      const allData = await exportAllSubmissions({ formType, search, sortBy, sortDir, utmSource, utmMedium, utmCampaign, hasUtm });
       return NextResponse.json({ submissions: allData, total: allData.length });
     }
 
@@ -43,6 +48,10 @@ export async function GET(request: Request) {
       sortBy,
       sortDir,
       search,
+      utmSource,
+      utmMedium,
+      utmCampaign,
+      hasUtm,
     });
 
     const totalPages = Math.max(1, Math.ceil(total / limit));
@@ -59,6 +68,10 @@ export async function GET(request: Request) {
               sortBy,
               sortDir,
               search,
+              utmSource,
+              utmMedium,
+              utmCampaign,
+              hasUtm,
             })
           ).data;
 

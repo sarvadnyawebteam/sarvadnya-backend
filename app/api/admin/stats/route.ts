@@ -24,6 +24,15 @@ import { VISITOR_KEY_EXPR, HUMAN_MATCH } from '@/lib/visitor-groups';
 // existing Promise.all), so every existing key keeps its meaning and the API tests stay green.
 // The series buckets `createdAt` by UTC day over the last 7 calendar days ending today;
 // the headline `submissionsLast7d` KPI stays a rolling 7×24 h count and is unchanged.
+//
+// CHANGE: 2026-12-02 — dashboard stats refined per owner feedback:
+// - removed unwanted prominence for drafts/TSS renewals total/FAQ entries from dashboard UI;
+//   keys remain in response for compatibility but are no longer the focus.
+// - added UTM campaign/source ranking (`utmRanking`) from form submissions so admin can see
+//   which tagged links drive leads.
+// - added `applicationsLast7d` and `accountsLast24h` so important careers metrics can be
+//   highlighted on the dashboard.
+// - leadTrend now includes date labels for a clearer graph.
 
 export const dynamic = 'force-dynamic';
 
@@ -73,9 +82,11 @@ export async function GET() {
       tssPending,
       applications,
       applicationsLast24h,
+      applicationsLast7d,
       uniqueAgg,
       last24hAgg,
       accounts,
+      accountsLast24h,
       chats,
       chatsLast24h,
       drafts,
@@ -83,6 +94,7 @@ export async function GET() {
       faqDoc,
       recentLeadsRaw,
       leadTrendRaw,
+      utmRankingRaw,
     ] = await Promise.all([
       submissionsCol.countDocuments(),
       submissionsCol.countDocuments({ createdAt: { $gte: last24h } }),
@@ -93,6 +105,7 @@ export async function GET() {
       tssRenewalsCol.countDocuments({ status: 'pending' }),
       applicationsCol.countDocuments(),
       applicationsCol.countDocuments({ createdAt: { $gte: last24h } }),
+      applicationsCol.countDocuments({ createdAt: { $gte: last7d } }),
       // CHANGE: 2026-10-17 — these two KPIs count UNIQUE HUMAN VISITORS (sessions grouped
       // by the shared IP + device key in lib/visitor-groups.ts), never raw session docs.
       visitorsCol
@@ -108,6 +121,8 @@ export async function GET() {
         ])
         .toArray(),
       usersCol.countDocuments(),
+      // careers_users may not have createdAt in old records; count recent by createdAt when present.
+      usersCol.countDocuments({ createdAt: { $gte: last24h } }),
       chatsCol.countDocuments(),
       chatsCol.countDocuments({ lastActiveAt: { $gte: last24h } }),
       draftsCol.countDocuments(),
@@ -135,6 +150,33 @@ export async function GET() {
           { $sort: { _id: 1 } },
         ])
         .toArray(),
+      // CHANGE: 2026-12-02 — UTM campaign/source ranking for dashboard graph/ranking fix.
+      submissionsCol
+        .aggregate([
+          {
+            $match: {
+              $or: [
+                { 'utmParams.source': { $exists: true, $nin: ['', null] } },
+                { 'utmParams.campaign': { $exists: true, $nin: ['', null] } },
+                { 'utmParams.medium': { $exists: true, $nin: ['', null] } },
+              ],
+            },
+          },
+          {
+            $group: {
+              _id: {
+                source: { $ifNull: ['$utmParams.source', '(unknown)'] },
+                medium: { $ifNull: ['$utmParams.medium', '(none)'] },
+                campaign: { $ifNull: ['$utmParams.campaign', '(none)'] },
+              },
+              leads: { $sum: 1 },
+              lastSeen: { $max: '$createdAt' },
+            },
+          },
+          { $sort: { leads: -1, lastSeen: -1 } },
+          { $limit: 6 },
+        ])
+        .toArray(),
     ]);
 
     // CHANGE: 2026-11-25 — fill empty days with 0 so the sparkline has exactly 7 points,
@@ -142,9 +184,15 @@ export async function GET() {
     const leadCounts = new Map<string, number>(
       leadTrendRaw.map((row: any) => [String(row._id), Number(row.count)] as const)
     );
-    const leadTrend = Array.from({ length: 7 }, (_, i) =>
-      leadCounts.get(new Date(weekStart.getTime() + i * DAY_MS).toISOString().slice(0, 10)) ?? 0
-    );
+    const leadTrend = Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(weekStart.getTime() + i * DAY_MS);
+      const key = d.toISOString().slice(0, 10);
+      return {
+        date: key,
+        label: d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' }),
+        count: leadCounts.get(key) ?? 0,
+      };
+    });
 
     const faqCount =
       faqDoc && Array.isArray((faqDoc as any).content) ? (faqDoc as any).content.length : 0;
@@ -163,13 +211,23 @@ export async function GET() {
       // "What needs attention" / flow metrics (new).
       submissionsLast24h,
       submissionsLast7d,
-      leadTrend, // 2026-11-25 — 7 real daily lead counts, oldest first, for the pulse sparkline
+      leadTrend, // 2026-12-02 — 7 real daily lead counts with labels, oldest first
       problemReportsLast24h,
       tssPending,
       applicationsLast24h,
+      applicationsLast7d,
+      accountsLast24h,
       visitorsLast24h: last24hAgg[0]?.n ?? 0,
       chatsLast24h,
       draftsLast24h,
+
+      utmRanking: utmRankingRaw.map((row: any) => ({
+        source: String(row?._id?.source || '(unknown)'),
+        medium: String(row?._id?.medium || '(none)'),
+        campaign: String(row?._id?.campaign || '(none)'),
+        leads: Number(row?.leads || 0),
+        lastSeen: row?.lastSeen || null,
+      })),
 
       // Recent activity feeds (new). Dates serialise to ISO through NextResponse.json.
       recentLeads: recentLeadsRaw.map((s: any) => ({

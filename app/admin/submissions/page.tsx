@@ -89,6 +89,11 @@ export default function AdminSubmissions() {
   const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 10, total: 0, totalPages: 1 });
   // CHANGE: 2026-08-18 — Added search state for text filtering across name/email/ip/service.
   const [searchQuery, setSearchQuery] = useState('');
+  // CHANGE: 2026-12-02 — UTM campaign tracking filters.
+  const [utmSource, setUtmSource] = useState('');
+  const [utmMedium, setUtmMedium] = useState('');
+  const [utmCampaign, setUtmCampaign] = useState('');
+  const [hasUtmOnly, setHasUtmOnly] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -103,6 +108,11 @@ export default function AdminSubmissions() {
       if (filterType !== 'all') params.set('formType', filterType);
       // CHANGE: 2026-08-18 — Pass search query to API for text filtering.
       if (searchQuery.trim()) params.set('search', searchQuery.trim());
+      // CHANGE: 2026-12-02 — UTM filters.
+      if (utmSource.trim()) params.set('utmSource', utmSource.trim());
+      if (utmMedium.trim()) params.set('utmMedium', utmMedium.trim());
+      if (utmCampaign.trim()) params.set('utmCampaign', utmCampaign.trim());
+      if (hasUtmOnly) params.set('hasUtm', '1');
 
       const res = await fetch(`/api/admin/submissions?${params.toString()}`);
       const data = await res.json();
@@ -117,7 +127,7 @@ export default function AdminSubmissions() {
     } finally {
       setLoading(false);
     }
-  }, [pagination.page, pagination.limit, sortConfig.key, sortConfig.direction, filterType, searchQuery]);
+  }, [pagination.page, pagination.limit, sortConfig.key, sortConfig.direction, filterType, searchQuery, utmSource, utmMedium, utmCampaign, hasUtmOnly]);
 
   useEffect(() => {
     fetchData();
@@ -171,6 +181,10 @@ export default function AdminSubmissions() {
       const params = new URLSearchParams({ export: '1' });
       if (filterType !== 'all') params.set('formType', filterType);
       if (searchQuery.trim()) params.set('search', searchQuery.trim());
+      if (utmSource.trim()) params.set('utmSource', utmSource.trim());
+      if (utmMedium.trim()) params.set('utmMedium', utmMedium.trim());
+      if (utmCampaign.trim()) params.set('utmCampaign', utmCampaign.trim());
+      if (hasUtmOnly) params.set('hasUtm', '1');
       params.set('sortBy', sortConfig.key);
       params.set('sortDir', sortConfig.direction);
 
@@ -286,7 +300,9 @@ export default function AdminSubmissions() {
         </div>
       )}
 
-      <div className="mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-4 rounded-3xl border border-slate-100 shadow-sm">
+      {/* CHANGE: 2026-12-02 — `flex-wrap` added: the UTM filter row is a third child, so the
+          toolbar must be allowed to wrap on mid-width desktops instead of overflowing. */}
+      <div className="mb-6 flex flex-col flex-wrap lg:flex-row lg:items-center justify-between gap-4 bg-white p-4 rounded-3xl border border-slate-100 shadow-sm">
          <div className="flex items-center gap-4 overflow-x-auto">
            <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 ml-2">Filter By Type:</span>
            <div className="flex flex-wrap gap-2">
@@ -324,6 +340,55 @@ export default function AdminSubmissions() {
                <option key={size} value={size}>{size} / page</option>
              ))}
            </select>
+         </div>
+
+         {/* CHANGE: 2026-12-02 — UTM campaign filters (source / medium / campaign). */}
+         <div className="flex flex-wrap items-center gap-2 px-2 lg:justify-end">
+           <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Campaign:</span>
+           <input
+             type="text"
+             value={utmSource}
+             onChange={(e) => { setUtmSource(e.target.value); setPagination(prev => ({ ...prev, page: 1 })); }}
+             placeholder="source"
+             className="bg-slate-50 border border-slate-100 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 focus:ring-2 focus:ring-[#006569] w-28"
+           />
+           <input
+             type="text"
+             value={utmMedium}
+             onChange={(e) => { setUtmMedium(e.target.value); setPagination(prev => ({ ...prev, page: 1 })); }}
+             placeholder="medium"
+             className="bg-slate-50 border border-slate-100 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 focus:ring-2 focus:ring-[#006569] w-28"
+           />
+           <input
+             type="text"
+             value={utmCampaign}
+             onChange={(e) => { setUtmCampaign(e.target.value); setPagination(prev => ({ ...prev, page: 1 })); }}
+             placeholder="campaign"
+             className="bg-slate-50 border border-slate-100 rounded-xl px-3 py-2 text-xs font-semibold text-slate-600 focus:ring-2 focus:ring-[#006569] w-36"
+           />
+           <label className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-slate-400 cursor-pointer select-none">
+             <input
+               type="checkbox"
+               checked={hasUtmOnly}
+               onChange={(e) => { setHasUtmOnly(e.target.checked); setPagination(prev => ({ ...prev, page: 1 })); }}
+               className="w-3.5 h-3.5 accent-[#006569]"
+             />
+             UTM only
+           </label>
+           {(utmSource || utmMedium || utmCampaign || hasUtmOnly) && (
+             <button
+               onClick={() => {
+                 setUtmSource('');
+                 setUtmMedium('');
+                 setUtmCampaign('');
+                 setHasUtmOnly(false);
+                 setPagination(prev => ({ ...prev, page: 1 }));
+               }}
+               className="px-3 py-2 rounded-xl text-[10px] font-bold uppercase tracking-widest border border-slate-100 text-slate-400 hover:border-slate-300"
+             >
+               Clear
+             </button>
+           )}
          </div>
       </div>
 
