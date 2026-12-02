@@ -189,63 +189,137 @@ function Skeleton({ className }: { className: string }) {
 // CHANGE: 2026-11-25 — compact area sparkline adapted from the SmartIQ command center.
 // CHANGE: 2026-12-02 — accepts labeled points so the graph is readable (date labels/tooltips),
 // and fixes "graph not looking good" by adding grid, points, and min-height-aware rendering.
+// CHANGE: 2026-12-02 (follow-up) — the graph felt stretched. The old SVG used
+// preserveAspectRatio="none" over a fixed 320-wide viewBox, so on a wide dashboard card the
+// line was stretched horizontally and the dots rendered as ellipses. It now measures its
+// container with ResizeObserver and draws 1:1 at that pixel width, with a height that grows
+// gently with width, an axis label for the peak/zero, and perfectly round points.
 function Sparkline({ points }: { points: LeadTrendPoint[] }) {
   const gradientId = `lead-spark-${React.useId().replace(/:/g, '')}`;
+  const wrapRef = React.useRef<HTMLDivElement | null>(null);
+  const [width, setWidth] = React.useState(0);
   const values = points.map((p) => p.count);
+
+  React.useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const measure = () => setWidth(Math.max(0, Math.round(el.clientWidth)));
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   if (values.length < 2) {
-    return <div className="h-full w-full rounded-lg bg-slate-100" aria-hidden="true" />;
+    return <div className="h-24 w-full rounded-lg bg-slate-100" aria-hidden="true" />;
   }
-  const width = 320;
-  const height = 88;
-  const max = Math.max(...values, 1);
-  const coords = values.map((value, index) => {
-    const x = 10 + (index / (values.length - 1)) * (width - 20);
-    const y = height - 14 - (value / max) * (height - 28);
-    return { x, y, value, label: points[index]?.label || '' };
-  });
+
+  // Height follows width a little so a wide card gets a taller chart instead of a flat line,
+  // capped so the panel never dominates the dashboard.
+  const height = Math.round(Math.min(160, Math.max(96, width * 0.2)));
+  const padL = 8;
+  const padR = 30;
+  const padT = 12;
+  const padB = 22;
+  const plotW = Math.max(1, width - padL - padR);
+  const plotH = Math.max(1, height - padT - padB);
+  const peak = Math.max(...values);
+  const scaleMax = Math.max(1, peak);
+  const baseline = padT + plotH;
+  const coords = values.map((value, index) => ({
+    x: padL + (index / (values.length - 1)) * plotW,
+    y: padT + (1 - value / scaleMax) * plotH,
+    value,
+    label: points[index]?.label || '',
+  }));
   const line = coords.map((c) => `${c.x},${c.y}`).join(' ');
-  const area = `${line} ${coords[coords.length - 1].x},${height - 10} ${coords[0].x},${height - 10}`;
+  const area = `${line} ${coords[coords.length - 1].x},${baseline} ${coords[0].x},${baseline}`;
+
   return (
-    <div className="h-full w-full">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        preserveAspectRatio="none"
-        className="h-20 w-full"
-        role="img"
-        aria-label={`New leads over the last seven days: ${coords.map((c) => `${c.label} ${c.value}`).join(', ')}`}
-      >
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#006569" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="#006569" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        {[0, 1, 2, 3].map((i) => {
-          const y = 10 + (i / 3) * (height - 24);
-          return <line key={i} x1="10" x2={width - 10} y1={y} y2={y} stroke="#DDEFEF" strokeWidth="1" />;
-        })}
-        <polygon points={area} fill={`url(#${gradientId})`} />
-        <polyline
-          points={line}
-          fill="none"
-          stroke="#006569"
-          strokeWidth="3"
-          vectorEffect="non-scaling-stroke"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        {coords.map((c, i) => (
-          <g key={i}>
-            <circle cx={c.x} cy={c.y} r="3.5" fill="#fff" stroke="#006569" strokeWidth="2" />
-            <title>{`${c.label}: ${c.value} leads`}</title>
-          </g>
-        ))}
-      </svg>
-      <div className="mt-1 grid grid-cols-7 gap-1 text-[9px] font-semibold text-slate-400">
-        {coords.map((c, i) => (
-          <span key={i} className="truncate text-center">{c.label}</span>
-        ))}
-      </div>
+    <div ref={wrapRef} className="w-full">
+      {width < 1 ? (
+        <div className="h-24 w-full rounded-lg bg-slate-100/70" aria-hidden="true" />
+      ) : (
+        <svg
+          width={width}
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
+          className="block w-full"
+          role="img"
+          aria-label={`New leads over the last seven days: ${coords.map((c) => `${c.label} ${c.value}`).join(', ')}`}
+        >
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#006569" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#006569" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          {[0, 1, 2, 3, 4].map((i) => {
+            const y = padT + (i / 4) * plotH;
+            return (
+              <line
+                key={i}
+                x1={padL}
+                x2={padL + plotW}
+                y1={y}
+                y2={y}
+                stroke={i === 4 ? '#C5E3E3' : '#DDEFEF'}
+                strokeWidth="1"
+                strokeDasharray={i === 4 ? undefined : '3 5'}
+              />
+            );
+          })}
+          <polygon points={area} fill={`url(#${gradientId})`} />
+          <polyline
+            points={line}
+            fill="none"
+            stroke="#006569"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {coords.map((c, i) => {
+            const isLast = i === coords.length - 1;
+            return (
+              <g key={i}>
+                <circle
+                  cx={c.x}
+                  cy={c.y}
+                  r={isLast ? 4 : 3.25}
+                  fill={isLast ? '#006569' : '#fff'}
+                  stroke={isLast ? '#fff' : '#006569'}
+                  strokeWidth="2"
+                >
+                  <title>{`${c.label}: ${c.value} leads`}</title>
+                </circle>
+              </g>
+            );
+          })}
+          <text x={width - 2} y={padT + 3} textAnchor="end" fontSize="9" fontWeight="700" fill="#94a3b8">
+            {scaleMax}
+          </text>
+          <text x={width - 2} y={baseline + 3} textAnchor="end" fontSize="9" fontWeight="700" fill="#94a3b8">
+            0
+          </text>
+          {coords.map((c, i) => (
+            <text
+              key={`label-${i}`}
+              x={c.x}
+              y={height - 5}
+              textAnchor={i === 0 ? 'start' : i === coords.length - 1 ? 'end' : 'middle'}
+              fontSize="9"
+              fontWeight="600"
+              fill="#94a3b8"
+            >
+              {c.label}
+            </text>
+          ))}
+        </svg>
+      )}
     </div>
   );
 }
