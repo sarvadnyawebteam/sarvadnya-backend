@@ -38,8 +38,21 @@ export const dynamic = 'force-dynamic';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export async function GET() {
+// CHANGE: 2026-12-04 — owner: "don't make it dynamic, cache it". The dashboard read the
+// full aggregation set on every mount, and when Atlas was slow the page (graph included)
+// sat in skeletons. A short in-process cache means repeated opens/refreshes within a minute
+// paint instantly; the Refresh button passes `?refresh=1` to force a fresh aggregation.
+// Read-only data, so serving a <=60 s old snapshot is safe.
+const STATS_CACHE_MS = 60_000;
+let statsCache: { at: number; payload: unknown } | null = null;
+
+export async function GET(request: Request) {
   try {
+    const forceRefresh = new URL(request.url).searchParams.get('refresh') === '1';
+    if (!forceRefresh && statsCache && Date.now() - statsCache.at < STATS_CACHE_MS) {
+      return NextResponse.json(statsCache.payload, { headers: { 'x-stats-cache': 'hit' } });
+    }
+
     const now = Date.now();
     const last24h = new Date(now - DAY_MS);
     const last7d = new Date(now - 7 * DAY_MS);
@@ -196,7 +209,7 @@ export async function GET() {
 
     const faqCount =
       faqDoc && Array.isArray((faqDoc as any).content) ? (faqDoc as any).content.length : 0;
-    return NextResponse.json({
+    const payload = {
       // Lifetime counts (kept for compatibility).
       submissions,
       problemReports,
@@ -237,7 +250,10 @@ export async function GET() {
         service: s.service || '',
         createdAt: s.createdAt || null,
       })),
-    });
+    };
+
+    statsCache = { at: Date.now(), payload };
+    return NextResponse.json(payload, { headers: { 'x-stats-cache': 'miss' } });
   } catch (error) {
     console.error('Failed to fetch admin stats:', error);
     return NextResponse.json({ error: 'Failed to fetch stats' }, { status: 500 });

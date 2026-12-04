@@ -194,11 +194,19 @@ function Skeleton({ className }: { className: string }) {
 // line was stretched horizontally and the dots rendered as ellipses. It now measures its
 // container with ResizeObserver and draws 1:1 at that pixel width, with a height that grows
 // gently with width, an axis label for the peak/zero, and perfectly round points.
+//
+// CHANGE: 2026-12-04 — owner: "graph is broken and stuck in constant loading state". Root
+// cause: the empty-state early return rendered a div WITHOUT `wrapRef`, so the mount-only
+// measuring effect found `wrapRef.current === null`, returned, and never re-ran when the
+// stats finally arrived — width stayed 0 and the placeholder showed forever. The ref'd
+// wrapper now always renders and the empty state lives INSIDE it, so measurement attaches
+// on the first pass and the chart paints as soon as `leadTrend` lands.
 function Sparkline({ points }: { points: LeadTrendPoint[] }) {
   const gradientId = `lead-spark-${React.useId().replace(/:/g, '')}`;
   const wrapRef = React.useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = React.useState(0);
   const values = points.map((p) => p.count);
+  const hasSeries = values.length >= 2;
 
   React.useEffect(() => {
     const el = wrapRef.current;
@@ -214,10 +222,6 @@ function Sparkline({ points }: { points: LeadTrendPoint[] }) {
     return () => observer.disconnect();
   }, []);
 
-  if (values.length < 2) {
-    return <div className="h-24 w-full rounded-lg bg-slate-100" aria-hidden="true" />;
-  }
-
   // Height follows width a little so a wide card gets a taller chart instead of a flat line,
   // capped so the panel never dominates the dashboard.
   const height = Math.round(Math.min(160, Math.max(96, width * 0.2)));
@@ -230,18 +234,22 @@ function Sparkline({ points }: { points: LeadTrendPoint[] }) {
   const peak = Math.max(...values);
   const scaleMax = Math.max(1, peak);
   const baseline = padT + plotH;
-  const coords = values.map((value, index) => ({
-    x: padL + (index / (values.length - 1)) * plotW,
-    y: padT + (1 - value / scaleMax) * plotH,
-    value,
-    label: points[index]?.label || '',
-  }));
+  const coords = hasSeries
+    ? values.map((value, index) => ({
+        x: padL + (index / (values.length - 1)) * plotW,
+        y: padT + (1 - value / scaleMax) * plotH,
+        value,
+        label: points[index]?.label || '',
+      }))
+    : [];
   const line = coords.map((c) => `${c.x},${c.y}`).join(' ');
-  const area = `${line} ${coords[coords.length - 1].x},${baseline} ${coords[0].x},${baseline}`;
+  const area = hasSeries
+    ? `${line} ${coords[coords.length - 1].x},${baseline} ${coords[0].x},${baseline}`
+    : '';
 
   return (
     <div ref={wrapRef} className="w-full">
-      {width < 1 ? (
+      {!hasSeries || width < 1 ? (
         <div className="h-24 w-full rounded-lg bg-slate-100/70" aria-hidden="true" />
       ) : (
         <svg
@@ -337,22 +345,43 @@ export default function AdminDashboard() {
   const [greeting, setGreeting] = useState('Welcome');
   const [dateLabel, setDateLabel] = useState('');
 
-  const fetchData = async () => {
+  // CHANGE: 2026-12-04 — owner: "graph is broken and stuck in constant loading state ...
+  // don't make it dynamic, cache it". Two fixes:
+  //  1. `/api/admin/stats` is now cached server-side for 60 s (see the route), so a dashboard
+  //     open paints from cache instead of re-aggregating Atlas on every mount.
+  //  2. Each request gets its own timeout. Before this, `Promise.all` waited on BOTH the
+  //     health ping and the stats call, so a slow Mongo health check could keep `loading`
+  //     true indefinitely and leave the whole page (graph included) in skeletons.
+  // `force=true` (the Refresh button) bypasses the cache with `?refresh=1`.
+  const fetchData = async (force = false) => {
     setRefreshing(true);
     setError(null);
+
+    const fetchJson = async (url: string, timeoutMs: number) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
+        const body = await res.json().catch(() => null);
+        return { res, body };
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
     try {
-      const [healthRes, statsRes] = await Promise.all([
-        fetch('/api/health', { cache: 'no-store' }),
-        fetch('/api/admin/stats', { cache: 'no-store' }),
+      const [healthResult, statsResult] = await Promise.allSettled([
+        fetchJson('/api/health', 8_000),
+        fetchJson(`/api/admin/stats${force ? '?refresh=1' : ''}`, 20_000),
       ]);
 
-      // The health route answers 500 when Mongo is down but still returns JSON, so parse
-      // both bodies before deciding. Stats failing is the case worth surfacing loudly.
-      const healthData = await healthRes.json().catch(() => null);
-      if (healthData) setHealth(healthData);
+      if (healthResult.status === 'fulfilled' && healthResult.value.body) {
+        setHealth(healthResult.value.body);
+      }
 
+      if (statsResult.status === 'rejected') throw statsResult.reason;
+      const { res: statsRes, body: statsData } = statsResult.value;
       if (!statsRes.ok) throw new Error(`Stats request failed (${statsRes.status})`);
-      const statsData = await statsRes.json();
       if (statsData?.error) throw new Error(String(statsData.error));
       setStats(statsData);
       setLastUpdated(new Date());
@@ -484,7 +513,7 @@ export default function AdminDashboard() {
                   : 'Not updated yet'}
               </span>
               <button
-                onClick={fetchData}
+                onClick={() => fetchData(true)}
                 disabled={refreshing}
                 className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-[#006569] shadow-sm transition-all hover:bg-teal-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#006569] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
               >
