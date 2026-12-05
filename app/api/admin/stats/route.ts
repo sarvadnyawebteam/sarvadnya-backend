@@ -108,6 +108,7 @@ export async function GET(request: Request) {
       recentLeadsRaw,
       leadTrendRaw,
       utmRankingRaw,
+      blockedSubmissions,
     ] = await Promise.all([
       submissionsCol.countDocuments(),
       submissionsCol.countDocuments({ createdAt: { $gte: last24h } }),
@@ -190,6 +191,11 @@ export async function GET(request: Request) {
           { $limit: 6 },
         ])
         .toArray(),
+      // CHANGE: 2026-12-05 — owner: show blocked submissions on the dashboard in place of
+      // the TSS-pending tile. `blocked` is set by the public form routes whenever the
+      // submitted contact matches the blocklist (retroactive matches use a different
+      // reason string but the same flag).
+      submissionsCol.countDocuments({ blocked: true }),
     ]);
 
     // CHANGE: 2026-11-25 — fill empty days with 0 so the sparkline has exactly 7 points,
@@ -233,6 +239,8 @@ export async function GET(request: Request) {
       visitorsLast24h: last24hAgg[0]?.n ?? 0,
       chatsLast24h,
       draftsLast24h,
+      // CHANGE: 2026-12-05 — lifetime blocked-submission count for the dashboard tile.
+      blockedSubmissions,
 
       utmRanking: utmRankingRaw.map((row: any) => ({
         source: String(row?._id?.source || '(unknown)'),

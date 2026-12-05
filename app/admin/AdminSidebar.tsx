@@ -38,6 +38,8 @@ const AdminSidebar = ({ isOpen, onClose }: AdminSidebarProps) => {
     { label: 'Submissions', href: '/admin/submissions', icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z' },
     // CHANGE: 2026-12-04 — contact blocklist manager (spam numbers that must never email the team).
     { label: 'Blocklist', href: '/admin/blocklist', icon: 'M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636' },
+    // CHANGE: 2026-12-05 — audit list of submissions the blocklist filtered (saved, not emailed).
+    { label: 'Blocked leads', href: '/admin/blocked-submissions', icon: 'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z' },
     { label: 'Visitors', href: '/admin/visitors', icon: 'M12 21a9 9 0 100-18 9 9 0 000 18zm0 0c2.5 0 4-2.5 4-9s-1.5-9-4-9-4 2.5-4 9 1.5 9 4 9zM3.5 12h17' },
     // CHANGE: 2026-10-09 — owner: recorded chat history + form drafts must be visible.
     // Chat transcripts + never-submitted form drafts now have their own screens.
