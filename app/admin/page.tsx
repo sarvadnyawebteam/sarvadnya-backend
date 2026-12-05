@@ -582,7 +582,7 @@ export default function AdminDashboard() {
               <StatTile label="Bug reports · 24h" value={s.problemReportsLast24h} href="/admin/problem-reports" warn={s.problemReportsLast24h > 0} />
               {/* CHANGE: 2026-12-05 — owner: the TSS-pending tile is replaced by the
                   blocked-submission count, so the tile links to the new audit screen. */}
-              <StatTile label="Blocked leads" value={s.blockedSubmissions ?? 0} href="/admin/blocked-submissions" warn={(s.blockedSubmissions ?? 0) > 0} />
+              <StatTile label="Blocked leads" value={s.blockedSubmissions ?? 0} href="/admin/blocklist?tab=blocked" warn={(s.blockedSubmissions ?? 0) > 0} />
             </>
           )}
         </div>

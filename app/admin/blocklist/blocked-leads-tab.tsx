@@ -1,9 +1,10 @@
 'use client';
 
-// CHANGE: 2026-12-05 — owner: blocked lead data must be visible in the admin panel.
-// This screen is read-only on purpose: a blocked submission is kept for audit, never
-// emailed to the team, and the submitter already received the one generic rejection reply.
-// Manually removing a number from the blocklist stays on /admin/blocklist.
+// CHANGE: 2026-12-05 — moved out of the standalone /admin/blocked-submissions page when the two
+// blocking screens were merged. Owner: "merge both blocking based sidebar options into one."
+// Read-only on purpose: a blocked submission is kept for audit, never emailed to the team, and the
+// submitter already received the one generic rejection reply. Number management stays on the
+// Blocklist tab of this same screen.
 import { useCallback, useEffect, useState } from 'react';
 
 type BlockedSubmission = {
@@ -63,7 +64,7 @@ function locationOf(entry: BlockedSubmission) {
   return [geo.city, geo.region, geo.country].filter(Boolean).join(', ') || '—';
 }
 
-export default function AdminBlockedSubmissionsPage() {
+export default function BlockedLeadsTab() {
   const [submissions, setSubmissions] = useState<BlockedSubmission[]>([]);
   const [pagination, setPagination] = useState<Pagination>({
     page: 1,
@@ -134,16 +135,7 @@ export default function AdminBlockedSubmissionsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4">
-      <header className="rounded-2xl border border-teal-100 bg-gradient-to-br from-[#006569] via-[#045A57] to-[#033B38] px-4 py-4 text-white shadow-sm">
-        <h1 className="text-2xl font-black leading-tight tracking-tight">Blocked submissions</h1>
-        <p className="mt-1 max-w-3xl text-xs font-medium text-teal-50/90">
-          Every submission whose contact number matched the blocklist. They are saved here for
-          audit but were never emailed to the team; the submitter received one generic rejection
-          reply.
-        </p>
-      </header>
-
+    <div className="space-y-4">
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 px-4 py-3">
           <div className="flex items-center gap-2">

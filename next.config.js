@@ -29,6 +29,14 @@ const nextConfig = {
         destination: '/cloud/backup-for-tally',
         permanent: true,
       },
+      // CHANGE: 2026-12-05 — owner: merge both blocking sidebar options into one screen. The old
+      // standalone audit page now redirects to the Blocklist screen's second tab. A config redirect
+      // (not a page-level redirect()) so the response is a real 307 at request time.
+      {
+        source: '/admin/blocked-submissions',
+        destination: '/admin/blocklist?tab=blocked',
+        permanent: false,
+      },
     ];
   },
   images: {

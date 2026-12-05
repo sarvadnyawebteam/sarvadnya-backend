@@ -222,6 +222,43 @@ async function stopServer() {
         typeof list.body?.pagination?.totalPages === 'number'
     );
 
+    // 2b. Merged screen (owner: "merge both blocking based sidebar options into one").
+    // The old standalone URL must permanently redirect to the Blocklist screen's second tab, and
+    // that one screen must render both tab labels.
+    const legacy = await fetch(`${BASE}${port}/admin/blocked-submissions`, {
+      headers: { 'x-admin-key': ADMIN_KEY },
+      redirect: 'manual',
+    });
+    const location = legacy.headers.get('location') || '';
+    check(
+      'legacy /admin/blocked-submissions redirects to the merged tab',
+      [301, 302, 307, 308].includes(legacy.status) && location.includes('/admin/blocklist') && location.includes('tab=blocked'),
+      `got ${legacy.status} location=${location}`
+    );
+
+    const merged = await fetch(`${BASE}${port}/admin/blocklist`, {
+      headers: { 'x-admin-key': ADMIN_KEY },
+    });
+    check('merged /admin/blocklist -> 200', merged.status === 200, `got ${merged.status}`);
+
+    // The admin layout renders its session gate client-side, so page HTML carries no tab text.
+    // Assert the merge at the source level instead (same posture as security-audit.mjs): one
+    // sidebar entry, and a blocklist page that mounts both tab components.
+    const sideSrc = readFileSync(join(ROOT, 'app/admin/AdminSidebar.tsx'), 'utf8');
+    check(
+      'sidebar has one blocking entry (no /admin/blocked-submissions link)',
+      sideSrc.includes("href: '/admin/blocklist'") && !sideSrc.includes("/admin/blocked-submissions")
+    );
+    const shellSrc = readFileSync(join(ROOT, 'app/admin/blocklist/page.tsx'), 'utf8');
+    check(
+      'blocklist page mounts both blocking tabs',
+      shellSrc.includes('BlockedLeadsTab') && shellSrc.includes("'tab', 'blocked'")
+    );
+    check(
+      'blocked-leads tab component exists',
+      existsSync(join(ROOT, 'app/admin/blocklist/blocked-leads-tab.tsx'))
+    );
+
     // Live DB: real traffic can only add blocked rows, never remove them. Assert the count is
     // between the before/after snapshots so the read is consistent without being flaky.
     const blockedAfter = await blockedCount();
