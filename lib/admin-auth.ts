@@ -1,39 +1,24 @@
 import { cookies } from 'next/headers';
+// CHANGE: 2026-12-19 — security hardening: env-driven credentials (no hardcoded
+// username/password), timing-safe compare, HMAC-signed token (no master key embedded).
+// The token logic lives in lib/admin-guard.ts so middleware and routes verify the exact
+// same format; this module only handles the Next cookie/session surface.
+import { createAdminToken, verifyAdminToken, ADMIN_TOKEN_MAX_AGE_MS } from './admin-guard.ts';
+import { validateAdminCredentials } from './admin-credentials.ts';
 
 const TOKEN_COOKIE = '__admin_token';
-// CHANGE: 2026-08-27 — Admin-copy fork credentials. Only the admin deployment
-// uses this repo; the password is updated from the default admin/admin.
-const ADMIN_USERNAME = 'sarvadnya';
-const ADMIN_PASSWORD = 'admin@sarvadnya';
-const TOKEN_MAX_AGE = 86400;
-
-function base64Encode(str: string): string {
-  return Buffer.from(str, 'utf-8').toString('base64url');
-}
-
-function base64Decode(str: string): string {
-  try { return Buffer.from(str, 'base64url').toString('utf-8'); } catch { return ''; }
-}
+const TOKEN_MAX_AGE = Math.floor(ADMIN_TOKEN_MAX_AGE_MS / 1000);
 
 export function validateCredentials(username: string, password: string): boolean {
-  return username === ADMIN_USERNAME && password === ADMIN_PASSWORD;
+  return validateAdminCredentials(username, password);
 }
 
 export function createToken(): string {
-  const masterKey = process.env.ADMIN_ACCESS_KEY;
-  if (!masterKey) return '';
-  return base64Encode(JSON.stringify({ s: masterKey, t: Date.now() }));
+  return createAdminToken();
 }
 
 export function verifyToken(token: string): boolean {
-  try {
-    const masterKey = process.env.ADMIN_ACCESS_KEY;
-    if (!masterKey) return false;
-    const payload = JSON.parse(base64Decode(token));
-    return payload.s === masterKey && Date.now() - payload.t < 86400000;
-  } catch {
-    return false;
-  }
+  return verifyAdminToken(token);
 }
 
 export async function setSessionCookie(token: string) {
@@ -44,6 +29,7 @@ export async function setSessionCookie(token: string) {
     sameSite: 'strict',
     path: '/',
     maxAge: TOKEN_MAX_AGE,
+    priority: 'high',
   });
 }
 

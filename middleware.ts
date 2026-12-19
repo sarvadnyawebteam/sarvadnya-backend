@@ -14,15 +14,24 @@ import {
   isUnsupportedWrite,
 } from './lib/admin-guard.ts';
 
-// Origins allowed to call the public API routes from another host.
-// The cPanel-hosted static frontend origin goes here at deploy time, e.g.
-// FRONTEND_ALLOWED_ORIGINS=https://sarvadnya.in,https://www.sarvadnyainfotech.com
-const FRONTEND_ALLOWED_ORIGINS = ('https://en.sarvadnyainfotech.com')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+// CHANGE: 2026-12-19 — cross-subdomain CORS is explicit and env-driven.
+// The admin panel and its API share one host, so normal admin access is same-origin
+// (cookies stay host-only; no cross-origin credential sharing). Any frontend origin
+// that must call public API routes on this deployment is allow-listed via
+// ADMIN_ALLOWED_ORIGINS / FRONTEND_ALLOWED_ORIGINS (comma-separated). No wildcard,
+// no Access-Control-Allow-Credentials header — admin cookies are never shared cross-site.
+function parseOrigins(value: string | undefined): string[] {
+  return (value || '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => /^https?:\/\//i.test(origin));
+}
 
-// Same-site default so the Vercel deployment can always call itself.
+const FRONTEND_ALLOWED_ORIGINS = parseOrigins(
+  process.env.ADMIN_ALLOWED_ORIGINS || process.env.FRONTEND_ALLOWED_ORIGINS
+);
+
+// Same-deployment default kept for the existing Vercel public API callers.
 const DEFAULT_ALLOWED_ORIGINS = ['https://sarvadnya-infotech.vercel.app'];
 
 const ALLOWED_ORIGINS = new Set([...DEFAULT_ALLOWED_ORIGINS, ...FRONTEND_ALLOWED_ORIGINS]);
@@ -52,8 +61,30 @@ export function middleware(request: NextRequest) {
   // (each has its own auth story, documented in the guard module). Admin PAGES fall
   // through: the AdminLayout client-side session check redirects to /admin/login —
   // proxy.ts semantics preserved.
-  if (isAdminPath(pathname) && !ADMIN_GUARD_EXEMPT.has(pathname) && !isAdminRequest(request.headers)) {
-    if (pathname.startsWith('/api/')) {
+  if (isAdminPath(pathname)) {
+    const authorized = isAdminRequest(request.headers);
+
+    // CHANGE: 2026-12-19 — protect admin PAGES at the edge too. Before this, only
+    // /api/admin/* returned 401 and the admin shell HTML was served to anyone (the
+    // client-side layout check then redirected). Now an unauthenticated /admin/* page
+    // redirects to /admin/login before any admin UI is sent; an authenticated visit
+    // to /admin/login bounces to /admin. This matters more on a separate admin
+    // subdomain where the panel is publicly reachable.
+    if (!pathname.startsWith('/api/')) {
+      if (pathname === '/admin/login') {
+        if (authorized) {
+          return NextResponse.redirect(new URL('/admin', request.url), {
+            status: 302,
+            headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' },
+          });
+        }
+      } else if (!authorized) {
+        return NextResponse.redirect(new URL('/admin/login', request.url), {
+          status: 302,
+          headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' },
+        });
+      }
+    } else if (!ADMIN_GUARD_EXEMPT.has(pathname) && !authorized) {
       return NextResponse.json(
         { error: 'Unauthorized Access' },
         {
@@ -103,6 +134,10 @@ export function middleware(request: NextRequest) {
   // here — next.config.js headers() already applies them to every path (source '/(.*)').
   response.headers.set('X-Robots-Tag', 'noindex, nofollow');
   response.headers.set('X-Response-Time', `${(performance.now() - start).toFixed(1)}ms`);
+  // CHANGE: 2026-12-19 — never let a browser/proxy cache authenticated admin pages.
+  if (isAdminPath(pathname)) {
+    response.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  }
   if (allowed && origin) {
     response.headers.set('Access-Control-Allow-Origin', origin);
     response.headers.set('Vary', 'Origin');

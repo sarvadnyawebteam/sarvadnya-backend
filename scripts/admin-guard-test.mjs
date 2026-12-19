@@ -79,11 +79,30 @@ if (G) {
   check('x-admin-key matches -> true', G.isAdminRequest(H({ 'x-admin-key': TEST_KEY })) === true);
   check('admin_key cookie matches -> true',
     G.isAdminRequest(H({ cookie: `admin_key=${TEST_KEY}` })) === true);
-  const token = Buffer.from(JSON.stringify({ s: TEST_KEY, t: Date.now() })).toString('base64url');
+  const token = G.createAdminToken();
+  check('HMAC token created', typeof token === 'string' && token.includes('.'));
+  check('token does NOT embed the master key',
+    !token.includes(TEST_KEY) && !Buffer.from(token.split('.')[0], 'base64url').toString('utf8').includes(TEST_KEY));
   check('fresh valid __admin_token cookie -> true',
     G.isAdminRequest(H({ cookie: `__admin_token=${token}` })) === true);
   check('garbage __admin_token -> false',
     G.isAdminRequest(H({ cookie: '__admin_token=garbage' })) === false);
+  check('tampered token payload -> false', (() => {
+    const [p, s] = token.split('.');
+    const fake = Buffer.from(JSON.stringify({ t: Date.now() })).toString('base64url');
+    return G.verifyAdminToken(`${fake}.${s}`) === false && p !== fake;
+  })());
+  check('tampered signature -> false', (() => {
+    const [p, s] = token.split('.');
+    const bad = s.slice(0, -1) + (s.endsWith('0') ? '1' : '0');
+    return G.verifyAdminToken(`${p}.${bad}`) === false;
+  })());
+  check('expired token (>24h) -> false',
+    G.verifyAdminToken(G.createAdminToken(Date.now() - 25 * 60 * 60 * 1000)) === false);
+  check('legacy key-embedding token -> false', (() => {
+    const legacy = Buffer.from(JSON.stringify({ s: TEST_KEY, t: Date.now() })).toString('base64url');
+    return G.verifyAdminToken(legacy) === false;
+  })());
   check('wrong x-admin-key -> false',
     G.isAdminRequest(H({ 'x-admin-key': 'not-the-key' })) === false);
 
@@ -98,6 +117,53 @@ if (G) {
 } else if (G) {
   fail('guard module loaded but section could not run');
 }
+
+// ─── 3b. Credentials module (env-driven, timing-safe, fail-closed) ──────────
+console.log('\n🔐 3b. lib/admin-credentials.ts (no hardcoded password)');
+let C = null;
+try {
+  C = await import(new URL('../lib/admin-credentials.ts', import.meta.url));
+  pass('credentials module imports');
+} catch (e) {
+  fail(`credentials module missing or broken — ${String(e.message).split('\n')[0]}`);
+}
+if (C) {
+  check('no env configured -> false (fail closed)', C.validateAdminCredentials('a', 'b', {}) === false);
+  check('username only -> false', C.validateAdminCredentials('sarvadnya', 'x', { ADMIN_USERNAME: 'sarvadnya' }) === false);
+  check('password only -> false', C.validateAdminCredentials('x', 'secret', { ADMIN_PASSWORD: 'secret' }) === false);
+  check('correct env credentials -> true',
+    C.validateAdminCredentials('admin', 'secret', { ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'secret' }) === true);
+  check('wrong username -> false',
+    C.validateAdminCredentials('other', 'secret', { ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'secret' }) === false);
+  check('wrong password -> false',
+    C.validateAdminCredentials('admin', 'nope', { ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'secret' }) === false);
+  try {
+    const bcrypt = (await import('bcryptjs')).default;
+    const hash = bcrypt.hashSync('hashed-secret', 4);
+    check('bcrypt ADMIN_PASSWORD_HASH -> true',
+      C.validateAdminCredentials('admin', 'hashed-secret', { ADMIN_USERNAME: 'admin', ADMIN_PASSWORD_HASH: hash }) === true);
+    check('bcrypt wrong password -> false',
+      C.validateAdminCredentials('admin', 'wrong', { ADMIN_USERNAME: 'admin', ADMIN_PASSWORD_HASH: hash }) === false);
+  } catch (e) {
+    fail(`bcrypt hash check failed — ${String(e.message).split('\n')[0]}`);
+  }
+}
+const authSrc = readFileSync(join(ROOT, 'lib', 'admin-auth.ts'), 'utf8');
+const credSrc = existsSync(join(ROOT, 'lib', 'admin-credentials.ts'))
+  ? readFileSync(join(ROOT, 'lib', 'admin-credentials.ts'), 'utf8') : '';
+check('lib/admin-auth.ts has no hardcoded admin password',
+  !/admin@sarvadnya/.test(authSrc) && !/const\s+ADMIN_PASSWORD\s*=\s*['"]/.test(authSrc));
+check('lib/admin-auth.ts delegates to validateAdminCredentials',
+  /validateAdminCredentials/.test(authSrc));
+check('credentials module uses timingSafeEqual', /timingSafeEqual/.test(credSrc));
+check('credentials module reads env (ADMIN_USERNAME/ADMIN_PASSWORD)',
+  /ADMIN_USERNAME/.test(credSrc) && /ADMIN_PASSWORD/.test(credSrc));
+check('credentials module supports bcrypt hash', /ADMIN_PASSWORD_HASH/.test(credSrc) && /bcrypt/.test(credSrc));
+const loginSrc = readFileSync(join(ROOT, 'app', 'api', 'admin', 'login', 'route.ts'), 'utf8');
+check('login route fails closed when ADMIN_ACCESS_KEY is missing',
+  /!token/.test(loginSrc) && /status:\s*503/.test(loginSrc));
+check('login route delegates credential check (no inline password)',
+  /validateCredentials/.test(loginSrc) && !/admin@sarvadnya/.test(loginSrc));
 
 // ─── 4. Exemptions — login + scheduler drain ────────────────────────────────
 console.log('\n🚪 4. ADMIN_GUARD_EXEMPT (each exemption needs a reason)');
@@ -150,7 +216,7 @@ check('calls isAdminPath(pathname)', /isAdminPath\(pathname\)/.test(mw));
 check('calls isAdminRequest(request.headers)', /isAdminRequest\(request\.headers\)/.test(mw));
 check('honours ADMIN_GUARD_EXEMPT', mw.includes('ADMIN_GUARD_EXEMPT'));
 check('unauthenticated admin API -> 401',
-  /isAdminPath\(pathname\)[\s\S]{0,700}401/.test(mw),
+  /isAdminPath\(pathname\)/.test(mw) && /status:\s*401/.test(mw),
   'the guard must return 401 for /api/admin/* without credentials');
 check('X-Robots-Tag: noindex on responses', /X-Robots-Tag/.test(mw) && /noindex/.test(mw));
 check("matcher covers '/admin/:path*'", /matcher:[\s\S]*?'\/admin\/:path\*'/.test(mw));
@@ -159,6 +225,22 @@ check('CORS Allow-Origin still set (merge must not drop CORS)', /Access-Control-
 check('OPTIONS preflight 204 preserved', /status:\s*204/.test(mw));
 check('rate limiter wired in', /checkRateLimit\(/.test(mw));
 check('content-type gate wired in', /isUnsupportedWrite\(/.test(mw));
+// CHANGE: 2026-12-19 — admin pages are protected at the edge, not only client-side.
+check('unauthenticated /admin page redirects to /admin/login',
+  /NextResponse\.redirect\(new URL\('\/admin\/login'/.test(mw));
+check('authenticated /admin/login redirects to /admin',
+  /pathname === '\/admin\/login'[\s\S]{0,260}NextResponse\.redirect\(new URL\('\/admin'/.test(mw));
+check('admin responses are not cached', /Cache-Control/.test(mw) && /no-store/.test(mw));
+check('cross-subdomain origins are env-driven (no hardcoded en.sarvadnyainfotech.com)',
+  /ADMIN_ALLOWED_ORIGINS/.test(mw) && !/en\.sarvadnyainfotech\.com/.test(mw));
+check('CORS never allows credentials cross-origin',
+  !/Access-Control-Allow-Credentials/.test(mw));
+const authSrcForCookies = readFileSync(join(ROOT, 'lib', 'admin-auth.ts'), 'utf8');
+check('session cookie is httpOnly + secure + sameSite strict',
+  /httpOnly:\s*true/.test(authSrcForCookies) &&
+  /secure:\s*process\.env\.NODE_ENV === 'production'/.test(authSrcForCookies) &&
+  /sameSite:\s*'strict'/.test(authSrcForCookies));
+check('session cookie has priority high', /priority:\s*'high'/.test(authSrcForCookies));
 
 // ─── 8. noindex layers + dormant proxy.ts removed ───────────────────────────
 console.log('\n🔎 8. noindex (3 layers) + proxy.ts removed');

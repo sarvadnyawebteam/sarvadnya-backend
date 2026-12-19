@@ -10,6 +10,11 @@ export async function POST(request: Request) {
     }
 
     const token = createToken();
+    // CHANGE: 2026-12-19 — fail closed when ADMIN_ACCESS_KEY is missing: createToken()
+    // returns '' and setting an empty session cookie would look like a successful login.
+    if (!token) {
+      return NextResponse.json({ error: 'Admin access is not configured' }, { status: 503 });
+    }
     await setSessionCookie(token);
     return NextResponse.json({ success: true, message: 'Logged in' });
   } catch {

@@ -13,6 +13,9 @@ const AdminSidebar = ({ isOpen, onClose }: AdminSidebarProps) => {
   const pathname = usePathname();
   const [adminLogo, setAdminLogo] = useState<string | null>(null);
   const [version, setVersion] = useState<string>('v1.1.391');
+  const [loggingOut, setLoggingOut] = useState(false);
+  const isActive = (href: string) =>
+    pathname === href || (href !== '/admin' && pathname.startsWith(`${href}/`));
 
   useEffect(() => {
     const fetchSettings = async () => {
@@ -96,61 +99,81 @@ const AdminSidebar = ({ isOpen, onClose }: AdminSidebarProps) => {
               {version}
             </p>
           </div>
-          <button 
+          <button
+            type="button"
             onClick={onClose}
-            className="lg:hidden p-2 hover:bg-white/10 rounded-lg transition-colors"
+            aria-label="Close navigation"
+            className="rounded-lg p-2 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2dd4bf] lg:hidden"
           >
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
         </div>
 
-        <nav className="flex-grow space-y-1.5 custom-scrollbar overflow-y-auto pr-2">
-          {navItems.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={() => {
-                if (window.innerWidth < 1024) onClose();
-              }}
-              className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all group ${
-                pathname === item.href
-                  ? 'bg-[#006569] text-white shadow-xl shadow-[#006569]/20'
-                  : 'text-slate-400 hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              {item.icon && (
-                <svg className={`w-5 h-5 flex-shrink-0 transition-colors ${pathname === item.href ? 'text-white' : 'group-hover:text-[#006569]'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d={item.icon} />
-                </svg>
-              )}
-              <span className="font-bold text-sm tracking-tight">{item.label}</span>
-            </Link>
-          ))}
+        <nav aria-label="Admin navigation" className="custom-scrollbar flex-grow space-y-1 overflow-y-auto pr-2">
+          {navItems.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => {
+                  if (window.innerWidth < 1024) onClose();
+                }}
+                className={`group flex items-center gap-3 rounded-xl px-4 py-2.5 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2dd4bf] ${
+                  active
+                    ? 'bg-[#006569] text-white shadow-xl shadow-[#006569]/20'
+                    : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                {item.icon && (
+                  <svg
+                    className={`h-5 w-5 flex-shrink-0 transition-colors ${active ? 'text-white' : 'group-hover:text-[#2dd4bf]'}`}
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d={item.icon} />
+                  </svg>
+                )}
+                <span className="text-sm font-bold tracking-tight">{item.label}</span>
+              </Link>
+            );
+          })}
         </nav>
 
-        <div className="mt-auto pt-6 border-t border-white/5 space-y-1.5">
+        <div className="mt-auto space-y-1 border-t border-white/5 pt-5">
           <Link
             href="/"
-            className="flex items-center gap-3 px-4 py-3 text-slate-500 hover:text-[#006569] transition-colors group"
+            className="group flex items-center gap-3 rounded-xl px-4 py-2.5 text-slate-500 transition-colors hover:bg-white/5 hover:text-[#2dd4bf] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2dd4bf]"
           >
-            <svg className="w-5 h-5 group-hover:-translate-x-1 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="h-5 w-5 transition-transform group-hover:-translate-x-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
             </svg>
-            <span className="font-black text-[10px] uppercase tracking-widest">Exit Admin</span>
+            <span className="text-[10px] font-black uppercase tracking-widest">View Website</span>
           </Link>
           <button
+            type="button"
+            disabled={loggingOut}
             onClick={async () => {
-              await fetch('/api/admin/logout', { method: 'POST' });
-              window.location.href = '/admin/login';
+              setLoggingOut(true);
+              try {
+                await fetch('/api/admin/logout', { method: 'POST' });
+              } finally {
+                window.location.href = '/admin/login';
+              }
             }}
-            className="w-full flex items-center gap-3 px-4 py-3 text-slate-500 hover:text-red-400 transition-colors group"
+            className="group flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-slate-500 transition-colors hover:bg-red-500/10 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
             </svg>
-            <span className="font-black text-[10px] uppercase tracking-widest">Sign Out</span>
+            <span className="text-[10px] font-black uppercase tracking-widest">
+              {loggingOut ? 'Signing Out…' : 'Sign Out'}
+            </span>
           </button>
         </div>
       </aside>

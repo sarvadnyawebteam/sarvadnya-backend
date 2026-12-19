@@ -492,7 +492,7 @@ export default function AdminDashboard() {
               </span>
               <span className="hidden h-4 w-px bg-white/20 md:block" aria-hidden="true" />
               <span className="hidden text-xs font-bold text-teal-100 md:block">
-                {health?.version || 'v1.1.390'}
+                {health?.version || 'v1.1.391'}
               </span>
             </div>
 
@@ -610,6 +610,9 @@ export default function AdminDashboard() {
             <div className="mt-2 w-full">
               <Sparkline points={ready ? s?.leadTrend ?? [] : []} />
             </div>
+            <p className="mt-1.5 text-[10px] font-semibold text-slate-500">
+              Loaded from a 60-second cache · press Refresh for live data
+            </p>
           </div>
         </section>
 

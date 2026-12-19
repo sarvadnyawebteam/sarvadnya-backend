@@ -84,6 +84,28 @@ if (existsSync(mwPath)) {
   check('middleware.ts rate-limits /api/* (60 req/min incl. admin login)', /checkRateLimit\(/.test(mw));
   check('middleware.ts gates unsupported write content-types (415)', /isUnsupportedWrite\(/.test(mw) && /status:\s*415/.test(mw));
   check('middleware.ts sets the noindex header (owner rule, SP-4 layer 2)', /X-Robots-Tag/.test(mw));
+  // CHANGE: 2026-12-19 — admin pages protected server-side + env-driven CORS + no-store.
+  check('middleware.ts redirects unauthenticated /admin pages to /admin/login',
+    /NextResponse\.redirect\(new URL\('\/admin\/login'/.test(mw));
+  check('middleware.ts marks admin responses no-store', /Cache-Control/.test(mw) && /no-store/.test(mw));
+  check('middleware.ts reads cross-subdomain origins from env',
+    /ADMIN_ALLOWED_ORIGINS/.test(mw) && !/en\.sarvadnyainfotech\.com/.test(mw));
+  const authFile = resolve(root, 'lib', 'admin-auth.ts');
+  if (existsSync(authFile)) {
+    const authText = readFileSync(authFile, 'utf-8');
+    check('lib/admin-auth.ts has no hardcoded admin password', !/admin@sarvadnya/.test(authText));
+    check('lib/admin-auth.ts uses env-driven credentials helper', /validateAdminCredentials/.test(authText));
+    check('session cookie is httpOnly + secure + sameSite strict',
+      /httpOnly:\s*true/.test(authText) && /sameSite:\s*'strict'/.test(authText) && /secure:/.test(authText));
+  }
+  check('lib/admin-credentials.ts exists (timing-safe env validation)',
+    existsSync(resolve(root, 'lib', 'admin-credentials.ts')));
+  const guardFile = resolve(root, 'lib', 'admin-guard.ts');
+  if (existsSync(guardFile)) {
+    const guardText = readFileSync(guardFile, 'utf-8');
+    check('admin token is HMAC-signed and does not embed the master key',
+      /hmacSha256Hex/.test(guardText) && !/payload\.s\s*===\s*masterKey/.test(guardText));
+  }
 } else {
   check('middleware.ts exists (the live guard on Next 15)', false);
 }
