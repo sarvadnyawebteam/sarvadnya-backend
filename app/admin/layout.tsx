@@ -26,6 +26,8 @@ const PAGE_TITLES: Record<string, string> = {
   '/admin/faq': 'FAQ',
   '/admin/reviews': 'Reviews',
   '/admin/news': 'News',
+  // CHANGE: 2026-12-24 — Celebration Zone + Social Zone admin screen.
+  '/admin/celebrations': 'Celebrations',
   '/admin/pages': 'Page Images',
   '/admin/partners': 'Assets & Partners',
   '/admin/settings': 'Settings',

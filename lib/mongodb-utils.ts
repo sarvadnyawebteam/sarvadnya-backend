@@ -392,6 +392,38 @@ export async function deleteNews(id: string) {
   return result;
 }
 
+// Celebration Zone / Social Zone helpers
+// CHANGE: 2026-12-24 — admin CRUD for the shared `celebrations` collection. Reads are uncached
+// (the admin must see its own writes immediately); the PUBLIC site keeps its own 24h cache.
+export async function getCelebrationsAdmin() {
+  const col = await getCollection('celebrations');
+  const data = await col.find({}).sort({ featured: -1, order: 1, createdAt: -1 }).toArray();
+  return serializeData(data);
+}
+
+export async function addCelebration(data: any) {
+  const col = await getCollection('celebrations');
+  return await col.insertOne({
+    ...data,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+}
+
+export async function updateCelebration(id: string, data: any) {
+  const col = await getCollection('celebrations');
+  const { _id, ...updateData } = data;
+  return await col.updateOne(
+    { _id: new ObjectId(id) },
+    { $set: { ...updateData, updatedAt: new Date() } }
+  );
+}
+
+export async function deleteCelebration(id: string) {
+  const col = await getCollection('celebrations');
+  return await col.deleteOne({ _id: new ObjectId(id) });
+}
+
 // Submission helpers (Forms)
 export async function saveSubmission(data: any) {
   const col = await getCollection('form_submissions');

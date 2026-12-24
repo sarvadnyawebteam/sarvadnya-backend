@@ -613,3 +613,21 @@ badge noted after the §29 verification). §29 had added a second nav entry, **B
 - `app/admin/page.tsx`: version fallback `v1.1.391`, 60-second cache freshness note; all existing tiles/trend/UTM/recent leads/needs-attention/careers panels kept.
 
 **Verified (final rerun):** `typecheck` clean · `npm run build` PASS (exit 0, middleware 36.7 kB) · `security:check` ALL PASSED · `test:guard` all pass · `test:ui` 15/15 · `test:status` 32/32 · `test:referral` 19/19 · `test:sara-guard` 51/51 · `test:sara-topics` 22/22 · `test:sara-catalog` 30/30 · `git diff --check` clean. Not run: `test:api`, `test:sara`, `test:email`, `test:accounts`, `test:visitors`, `test:blocked` (need dev server/live DB/network or send email). No DB/email/push. Detail: `daily logs/2026-12-19.md` and tracker row `19-12-26`.
+
+---
+
+## 32. 2026-12-24 — Celebration Zone + Social Zone admin (About page)
+
+**Owner:** build a celebration zone inside the public About page (awards, photos, videos, stories, social/audio posts), editable from the admin panel, with every award/story on its own SEO URL. Owner chose: dedicated page per item, admin-curated media + embeds (no social API sync), add + selectively retitle 2027 content, **long TTL only** (no cross-repo revalidate webhook).
+
+**What lives here (nested admin repo):**
+- **`lib/celebrations.ts` (new)** — hand-ported `CelebrationItem` type (`award | story | social`, media `none | image | video | audio | embed`) + `slugifyCelebration()`. The public repo owns the canonical type; this copy is deliberately small (fork drift rule, root AGENTS §2.4).
+- **`lib/mongodb-utils.ts`** — `getCelebrationsAdmin()` (uncached, featured/order/newest sort), `addCelebration()`, `updateCelebration()`, `deleteCelebration()` on the shared `celebrations` collection.
+- **`app/api/admin/celebrations/route.ts` (new)** — GET list, POST create/update (title required, slug auto-derived when blank, `kind`/`mediaType` whitelist, keywords normalised from array or comma string, invalid ObjectId → 400), DELETE by id (400/404). Auth is the deployment-wide middleware guard, same as `/api/admin/news`.
+- **`app/admin/celebrations/page.tsx` (new)** — full CRUD screen: title, slug, kind (Award/Story/Social), category, display date, platform, description, content, media type, display order, media upload via `uploadFileChunked` (`/api/admin/upload/chunk`, type `celebration`) or pasted URL, cover/poster upload, embed/external URLs, internal CTA link + label (`link` / `linkLabel`), SEO title/description/keywords, featured checkbox. Shows the 24-hour public-cache note. (Follow-up same day: `link` / `linkLabel` added to the type, API sanitizer and form so a social post can point at an internal page such as `/services/mobile-app-biz`.)
+- **`app/admin/AdminSidebar.tsx`** — **Celebrations** entry after News (trophy icon).
+- **`app/admin/layout.tsx`** — `PAGE_TITLES['/admin/celebrations'] = 'Celebrations'`.
+
+**Cache note:** public site reads the shared collection through `getCelebrations()` (`unstable_cache`, 24h, tag `celebrations`); `/about` and `/celebrations/[slug]` are 24h ISR and `/api/celebrations` is 24h CDN-cached. Admin edits appear after the cache expires (long TTL only by owner decision).
+
+**Verified:** `npx tsc --noEmit` exit 0 · `npm run build` exit 0 (`/admin/celebrations` static, `/api/admin/celebrations` dynamic, middleware 36.7 kB) · `npm run security:check` ALL PASSED · `npm run test:guard` all pass. No commit/push. Detail: `daily logs/2026-12-24.md` and root `docs/history/2026-12-24-celebration-social-zone-2027-seo.md`.
